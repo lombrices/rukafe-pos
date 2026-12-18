@@ -1,0 +1,3 @@
+BEGIN;
+ALTER TABLE presentacion ADD COLUMN IF NOT EXISTS activa boolean NOT NULL DEFAULT true;
+COMMIT;

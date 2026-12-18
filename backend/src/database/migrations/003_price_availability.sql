@@ -1,0 +1,3 @@
+BEGIN;
+ALTER TABLE precio ADD COLUMN IF NOT EXISTS disponible boolean NOT NULL DEFAULT true;
+COMMIT;

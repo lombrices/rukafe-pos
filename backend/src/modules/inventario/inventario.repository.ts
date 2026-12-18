@@ -1,0 +1,99 @@
+import { Injectable } from '@nestjs/common';
+import { Kysely, type Transaction } from 'kysely';
+import { InjectDb } from '../../database/database.module';
+import type { Database } from '../../database/db.types';
+
+@Injectable()
+export class InventarioRepository {
+  constructor(@InjectDb() private readonly db: Kysely<Database>) {}
+  async snapshot() {
+    const [ingredients, lots, purchases] = await Promise.all([
+      this.db.selectFrom('insumo').selectAll().orderBy('nombre').execute(),
+      this.db.selectFrom('lote').selectAll().orderBy('recibido_en', 'desc').execute(),
+      this.db.selectFrom('compra_detalle').selectAll().orderBy('id', 'desc').execute(),
+    ]);
+    return { ingredients, lots, purchases };
+  }
+  createIngredient(data: { name: string; unit: 'g' | 'ml' | 'u'; minStock: number; perishable: boolean }) {
+    return this.db.insertInto('insumo').values({ nombre: data.name, unidad: data.unit,
+      stock_minimo: data.minStock, perecible: data.perishable }).returning('id').executeTakeFirstOrThrow();
+  }
+  updateIngredient(id: string, data: { name?: string; minStock?: number; perishable?: boolean; active?: boolean }) {
+    const values: Record<string, string | number | boolean> = {};
+    if (data.name !== undefined) values.nombre = data.name;
+    if (data.minStock !== undefined) values.stock_minimo = data.minStock;
+    if (data.perishable !== undefined) values.perecible = data.perishable;
+    if (data.active !== undefined) values.activo = data.active;
+    return this.db.updateTable('insumo').set(values).where('id', '=', id).returning('id').executeTakeFirst();
+  }
+  movements(ingredientId: string) {
+    return this.db.selectFrom('movimiento_inventario').selectAll().where('insumo_id', '=', ingredientId)
+      .orderBy('creado_en', 'desc').limit(200).execute();
+  }
+  async consume(tx: Transaction<Database>, ingredientId: string, quantity: number, saleId: string, userId: string) {
+    const lots = await tx.selectFrom('lote').selectAll().where('insumo_id', '=', ingredientId)
+      .where('cantidad_disponible', '>', '0').orderBy('vence_en', 'asc').orderBy('recibido_en')
+      .forUpdate().execute();
+    let remaining = quantity;
+    let cost = 0;
+    for (const lot of lots) {
+      const take = Math.min(Number(lot.cantidad_disponible), remaining);
+      if (take <= 0) continue;
+      await tx.updateTable('lote').set({ cantidad_disponible: String(Math.max(0, Number((Number(lot.cantidad_disponible) - take).toFixed(3)))) })
+        .where('id', '=', lot.id).execute();
+      await tx.insertInto('movimiento_inventario').values({ insumo_id: ingredientId, lote_id: lot.id,
+        tipo: 'venta', cantidad: -take, venta_id: saleId, compra_id: null,
+        motivo: null, usuario_id: userId }).execute();
+      cost += take * Number(lot.costo_unitario);
+      remaining = Number((remaining - take).toFixed(3));
+      if (remaining <= 0) break;
+    }
+    if (remaining > 0) {
+      await tx.insertInto('movimiento_inventario').values({ insumo_id: ingredientId, lote_id: null,
+        tipo: 'ajuste', cantidad: -remaining, venta_id: saleId, compra_id: null,
+        motivo: 'faltante al cobrar', usuario_id: userId }).execute();
+    }
+    return { cost, missing: remaining };
+  }
+  async restore(tx: Transaction<Database>, saleId: string, userId: string) {
+    const moves = await tx.selectFrom('movimiento_inventario').selectAll().where('venta_id', '=', saleId)
+      .where('tipo', 'in', ['venta', 'ajuste']).orderBy('creado_en').execute();
+    for (const move of moves) {
+      if (move.lote_id) {
+        const lot = await tx.selectFrom('lote').selectAll().where('id', '=', move.lote_id).forUpdate().executeTakeFirstOrThrow();
+        await tx.updateTable('lote').set({ cantidad_disponible: String(Number(lot.cantidad_disponible) - Number(move.cantidad)) })
+          .where('id', '=', move.lote_id).execute();
+      }
+      await tx.insertInto('movimiento_inventario').values({ insumo_id: move.insumo_id, lote_id: move.lote_id,
+        tipo: 'anulacion', cantidad: -Number(move.cantidad), venta_id: saleId, compra_id: null,
+        motivo: 'Anulación de venta', usuario_id: userId }).execute();
+    }
+  }
+  async adjust(ingredientId: string, quantity: number, reason: string, userId: string) {
+    return this.db.transaction().execute(async (tx) => {
+      if (quantity > 0) {
+        const row = await tx.insertInto('lote').values({ insumo_id: ingredientId,
+          cantidad_inicial: quantity, cantidad_disponible: quantity, costo_unitario: 0, vence_en: null,
+          compra_detalle_id: null }).returning('id').executeTakeFirstOrThrow();
+        await tx.insertInto('movimiento_inventario').values({ insumo_id: ingredientId, lote_id: row.id,
+          tipo: 'ajuste', cantidad: quantity, motivo: reason, usuario_id: userId, compra_id: null, venta_id: null }).execute();
+        return;
+      }
+      let remaining = -quantity;
+      const lots = await tx.selectFrom('lote').selectAll().where('insumo_id', '=', ingredientId)
+        .where('cantidad_disponible', '>', '0').orderBy('vence_en', 'asc').orderBy('recibido_en')
+        .forUpdate().execute();
+      for (const item of lots) {
+        const take = Math.min(Number(item.cantidad_disponible), remaining);
+        if (!take) continue;
+        await tx.updateTable('lote').set({ cantidad_disponible: String(Number(item.cantidad_disponible) - take) })
+          .where('id', '=', item.id).execute();
+        await tx.insertInto('movimiento_inventario').values({ insumo_id: ingredientId, lote_id: item.id,
+          tipo: 'merma', cantidad: -take, motivo: reason, usuario_id: userId, compra_id: null, venta_id: null }).execute();
+        remaining -= take;
+        if (remaining <= 0) break;
+      }
+      if (remaining > 0) throw new Error('El ajuste excede el stock disponible');
+    });
+  }
+}

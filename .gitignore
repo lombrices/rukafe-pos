@@ -8,3 +8,10 @@ coverage/
 !.env.example
 .vscode/
 .idea/
+
+
+# Documentación de arquitectura compartida en el repositorio
+claude-docs/*
+!claude-docs/Arquitectura completa de Rukafe POS.md
+.next/
+*.tsbuildinfo
