@@ -1,9 +1,9 @@
-import { Body, Controller, Delete, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsArray, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
-import { Roles } from '../../common/auth.guard';
-import { AdicionalesService } from './adicionales.service';
+import { Roles } from '../../common/auth.guard.js';
+import { AdicionalesService } from './adicionales.service.js';
 
 class LineDto { @IsUUID() ingredientId!: string; @IsNumber() @Min(0.001) qty!: number; }
 class OptionDto {
@@ -25,6 +25,7 @@ class GroupDto {
 @Controller('adicionales/grupos')
 export class AdicionalesController {
   constructor(private readonly groups: AdicionalesService) {}
+  @Get() list() { return this.groups.list(); }
   @Post() create(@Body() body: GroupDto) { return this.groups.save(body); }
   @Patch(':id') update(@Param('id') id: string, @Body() body: GroupDto) { return this.groups.save({ ...body, id }); }
   @Delete(':id') remove(@Param('id') id: string) { return this.groups.disable(id); }

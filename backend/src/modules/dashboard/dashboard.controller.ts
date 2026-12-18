@@ -1,7 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { Roles } from '../../common/auth.guard';
-import { DashboardService } from './dashboard.service';
+import { Roles } from '../../common/auth.guard.js';
+import { DashboardService } from './dashboard.service.js';
 
 @Roles('dueno')
 @ApiTags('dashboard')

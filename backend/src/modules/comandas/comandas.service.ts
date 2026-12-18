@@ -1,20 +1,18 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { OpenOrder } from '@rukafe/domain/types';
+import type { ApiOrder, CatalogResponse, OrderState } from '@rukafe/domain/api';
 import { availableToday } from '@rukafe/domain/rules/catalog';
 import { cartSubtotal, itemKey, priceFor } from '@rukafe/domain/rules/pricing';
 import type { Transaction } from 'kysely';
-import type { Database } from '../../database/db.types';
-import { CartaService } from '../carta/carta.service';
-import { ComandasRepository } from './comandas.repository';
-
-export type ApiOrder = OpenOrder & { subtotal: number; items: Array<OpenOrder['items'][number] & { id: string }> };
+import type { Database } from '../../database/db.types.js';
+import { CartaService } from '../carta/carta.service.js';
+import { ComandasRepository } from './comandas.repository.js';
 
 @Injectable()
 export class ComandasService {
   constructor(private readonly repo: ComandasRepository, private readonly carta: CartaService) {}
-  async list(): Promise<ApiOrder[]> {
-    const [snapshot, catalog] = await Promise.all([this.repo.snapshot(), this.carta.getCarta()]);
-    const productByPresentation = new Map(catalog.products.flatMap((product) =>
+  async list(state: OrderState = 'abierta', catalog?: CatalogResponse): Promise<ApiOrder[]> {
+    const [snapshot, carta] = await Promise.all([this.repo.snapshot(state), catalog ?? this.carta.getCarta()]);
+    const productByPresentation = new Map(carta.products.flatMap((product) =>
       product.presentations.map((presentation) => [presentation.id, product.id] as const)));
     const optionIdsByItem = new Map<string, string[]>();
     for (const option of snapshot.options) {
@@ -22,6 +20,7 @@ export class ComandasService {
       ids.push(option.opcion_id);
       optionIdsByItem.set(option.comanda_item_id, ids);
     }
+    const today = new Date().toISOString().slice(0, 10);
     return snapshot.orders.map((row) => {
       const items = snapshot.items.filter((item) => item.comanda_id === row.id).map((item) => {
         const productId = item.promocion_id ?? productByPresentation.get(item.presentacion_id ?? '') ?? '';
@@ -30,22 +29,10 @@ export class ComandasService {
         return { id: item.id, key: itemKey(productId, presentationId, optionIds), productId,
           presentationId, optionIds, qty: item.cantidad };
       });
-      const order: ApiOrder = { id: row.id, table: null, name: row.nombre_cliente ?? undefined,
-        mode: row.modalidad, openedAt: row.abierta_en.toISOString(), items,
-        subtotal: cartSubtotal(items, catalog, row.modalidad, [], new Date().toISOString().slice(0, 10)) };
-      return order;
+      return { id: row.id, table: row.mesa_numero ?? null, name: row.nombre_cliente ?? undefined,
+        mode: row.modalidad, state: row.estado, openedAt: row.abierta_en.toISOString(), items,
+        subtotal: cartSubtotal(items, carta, row.modalidad, [], today) };
     });
-  }
-  async listWithTables() {
-    const orders = await this.list();
-    const snapshot = await this.repo.snapshot();
-    const byId = new Map(snapshot.orders.map((row) => [row.id, row]));
-    const tables = await Promise.all(snapshot.orders.filter((row) => row.mesa_id).map(async (row) => {
-      const table = await this.repo.tableById(row.mesa_id!);
-      return [row.id, table?.numero ?? null] as const;
-    }));
-    const byTable = new Map(tables);
-    return orders.map((order) => ({ ...order, table: byId.get(order.id)?.mesa_id ? byTable.get(order.id) ?? null : null }));
   }
   async open(table: number | null, name: string | undefined, userId: string) {
     if (table === null && !name?.trim()) throw new BadRequestException('Nombre requerido para llevar');
@@ -93,7 +80,7 @@ export class ComandasService {
   }
   lock(tx: Transaction<Database>, id: string) { return this.repo.lock(tx, id); }
   close(tx: Transaction<Database>, id: string) { return this.repo.close(tx, id); }
-  async itemsForCheckout(tx: Transaction<Database>, orderId: string, catalog: Awaited<ReturnType<CartaService['getCarta']>>) {
+  async itemsForCheckout(tx: Transaction<Database>, orderId: string, catalog: CatalogResponse) {
     const { items, options } = await this.repo.items(tx, orderId);
     const productByPresentation = new Map(catalog.products.flatMap((product) =>
       product.presentations.map((presentation) => [presentation.id, product.id] as const)));

@@ -1,4 +1,5 @@
-import { Client } from 'pg';
+import pg from 'pg';
+const { Client } = pg;
 
 async function main() {
   const migration = process.argv.includes('--migration');

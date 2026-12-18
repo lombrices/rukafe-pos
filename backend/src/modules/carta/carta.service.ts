@@ -1,23 +1,16 @@
 import { Injectable } from '@nestjs/common';
+import type { CatalogResponse } from '@rukafe/domain/api';
 import type { Category, Line, OptionGroup, Presentation, Product, RecipeLine } from '@rukafe/domain/types';
 import { weekdayMon0 } from '@rukafe/domain/rules/dates';
 import type { Transaction } from 'kysely';
-import type { Database } from '../../database/db.types';
-import { CartaRepository } from './carta.repository';
-
-export interface CartaSnapshot {
-  categories: Category[];
-  lines: Line[];
-  products: Product[];
-  optionGroups: OptionGroup[];
-  promosToday: Product[];
-}
+import type { Database } from '../../database/db.types.js';
+import { CartaRepository } from './carta.repository.js';
 
 @Injectable()
 export class CartaService {
   constructor(private readonly repo: CartaRepository) {}
 
-  async getCarta(now = new Date(), tx?: Transaction<Database>): Promise<CartaSnapshot> {
+  async getCarta(now = new Date(), tx?: Transaction<Database>): Promise<CatalogResponse> {
     const rows = await this.repo.snapshot(tx);
     const categories: Category[] = [
       { id: 'promociones', name: 'Promociones' },

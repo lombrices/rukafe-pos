@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Kysely } from 'kysely';
-import { InjectDb } from '../../database/database.module';
-import type { Database } from '../../database/db.types';
+import { InjectDb } from '../../database/database.module.js';
+import type { Database } from '../../database/db.types.js';
 
 @Injectable()
 export class MesasRepository {

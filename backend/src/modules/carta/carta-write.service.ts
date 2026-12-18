@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { productProblems } from '@rukafe/domain/rules/catalog';
-import { CartaWriteRepository, type ProductInput } from './carta-write.repository';
+import { CartaWriteRepository, type ProductInput } from './carta-write.repository.js';
 
 @Injectable()
 export class CartaWriteService {

@@ -1,18 +1,17 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Kysely, type Transaction } from 'kysely';
-import { InjectDb } from '../../database/database.module';
-import type { Database } from '../../database/db.types';
+import { InjectDb } from '../../database/database.module.js';
+import type { Database } from '../../database/db.types.js';
 
 @Injectable()
 export class InventarioRepository {
   constructor(@InjectDb() private readonly db: Kysely<Database>) {}
   async snapshot() {
-    const [ingredients, lots, purchases] = await Promise.all([
+    const [ingredients, lots] = await Promise.all([
       this.db.selectFrom('insumo').selectAll().orderBy('nombre').execute(),
       this.db.selectFrom('lote').selectAll().orderBy('recibido_en', 'desc').execute(),
-      this.db.selectFrom('compra_detalle').selectAll().orderBy('id', 'desc').execute(),
     ]);
-    return { ingredients, lots, purchases };
+    return { ingredients, lots };
   }
   createIngredient(data: { name: string; unit: 'g' | 'ml' | 'u'; minStock: number; perishable: boolean }) {
     return this.db.insertInto('insumo').values({ nombre: data.name, unidad: data.unit,
@@ -26,6 +25,7 @@ export class InventarioRepository {
     if (data.active !== undefined) values.activo = data.active;
     return this.db.updateTable('insumo').set(values).where('id', '=', id).returning('id').executeTakeFirst();
   }
+  exists(id: string) { return this.db.selectFrom('insumo').select('id').where('id', '=', id).executeTakeFirst(); }
   movements(ingredientId: string) {
     return this.db.selectFrom('movimiento_inventario').selectAll().where('insumo_id', '=', ingredientId)
       .orderBy('creado_en', 'desc').limit(200).execute();
@@ -93,7 +93,7 @@ export class InventarioRepository {
         remaining -= take;
         if (remaining <= 0) break;
       }
-      if (remaining > 0) throw new Error('El ajuste excede el stock disponible');
+      if (remaining > 0) throw new BadRequestException('La merma excede el stock disponible');
     });
   }
 }

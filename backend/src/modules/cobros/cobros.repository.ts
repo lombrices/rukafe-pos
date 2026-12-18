@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Kysely, type Transaction } from 'kysely';
-import { InjectDb } from '../../database/database.module';
-import type { Database } from '../../database/db.types';
+import { InjectDb } from '../../database/database.module.js';
+import type { Database } from '../../database/db.types.js';
 
 @Injectable()
 export class CobrosRepository {
@@ -42,18 +42,25 @@ export class CobrosRepository {
     return tx.updateTable('venta').set({ estado: 'anulada' }).where('id', '=', id).execute();
   }
   async list(from?: Date, to?: Date) {
-    let query = this.db.selectFrom('venta').selectAll().orderBy('vendida_en', 'desc').limit(1000);
+    let query = this.db.selectFrom('venta').selectAll().where('estado', '=', 'valida')
+      .orderBy('vendida_en', 'desc').limit(1000);
     if (from) query = query.where('vendida_en', '>=', from);
     if (to) query = query.where('vendida_en', '<', to);
-    const sales = await query.execute();
+    return this.withDetails(await query.execute());
+  }
+  async get(id: string) {
+    const sale = await this.findById(id);
+    return sale ? (await this.withDetails([sale]))[0] : undefined;
+  }
+  private async withDetails<T extends { id: string }>(sales: T[]) {
     if (!sales.length) return [];
     const ids = sales.map((sale) => sale.id);
-    const [details, options, payments] = await Promise.all([
+    const [details, payments] = await Promise.all([
       this.db.selectFrom('venta_detalle').selectAll().where('venta_id', 'in', ids).execute(),
-      this.db.selectFrom('venta_detalle_opcion').selectAll().where('venta_detalle_id', 'in',
-        this.db.selectFrom('venta_detalle').select('id').where('venta_id', 'in', ids)).execute(),
       this.db.selectFrom('pago').selectAll().where('venta_id', 'in', ids).execute(),
     ]);
+    const options = details.length ? await this.db.selectFrom('venta_detalle_opcion').selectAll()
+      .where('venta_detalle_id', 'in', details.map((detail) => detail.id)).execute() : [];
     return sales.map((sale) => ({ ...sale,
       details: details.filter((detail) => detail.venta_id === sale.id).map((detail) => ({ ...detail,
         options: options.filter((option) => option.venta_detalle_id === detail.id) })),

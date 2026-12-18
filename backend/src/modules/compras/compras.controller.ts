@@ -2,8 +2,8 @@ import { Body, Controller, Get, Post, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMinSize, IsArray, IsNumber, IsOptional, IsString, IsUUID, Matches, Min, ValidateNested } from 'class-validator';
-import type { AuthenticatedRequest } from '../../common/auth.guard';
-import { ComprasService } from './compras.service';
+import type { AuthenticatedRequest } from '../../common/auth.guard.js';
+import { ComprasService } from './compras.service.js';
 
 class PurchaseLineDto {
   @IsUUID() ingredientId!: string;

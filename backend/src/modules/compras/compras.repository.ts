@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Kysely } from 'kysely';
-import { InjectDb } from '../../database/database.module';
-import type { Database } from '../../database/db.types';
+import { InjectDb } from '../../database/database.module.js';
+import type { Database } from '../../database/db.types.js';
 
 export interface PurchaseLine { ingredientId: string; quantity: number; unitCost: number; expires?: string }
 
@@ -28,10 +28,9 @@ export class ComprasRepository {
     });
   }
   async list() {
-    const [purchases, details] = await Promise.all([
-      this.db.selectFrom('compra').selectAll().orderBy('comprada_en', 'desc').limit(100).execute(),
-      this.db.selectFrom('compra_detalle').selectAll().execute(),
-    ]);
+    const purchases = await this.db.selectFrom('compra').selectAll().orderBy('comprada_en', 'desc').limit(100).execute();
+    const details = purchases.length ? await this.db.selectFrom('compra_detalle').selectAll()
+      .where('compra_id', 'in', purchases.map((purchase) => purchase.id)).execute() : [];
     return purchases.map((purchase) => ({ ...purchase, items: details.filter((item) => item.compra_id === purchase.id) }));
   }
 }

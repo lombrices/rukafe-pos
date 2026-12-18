@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
-import { Roles, type AuthenticatedRequest } from '../../common/auth.guard';
-import { InventarioService } from './inventario.service';
+import { Roles, type AuthenticatedRequest } from '../../common/auth.guard.js';
+import { InventarioService } from './inventario.service.js';
 
 class CreateIngredientDto {
   @IsString() @IsNotEmpty() name!: string;
@@ -16,6 +16,7 @@ class UpdateIngredientDto {
   @IsOptional() @IsBoolean() perishable?: boolean;
   @IsOptional() @IsBoolean() active?: boolean;
 }
+class MovementsQueryDto { @IsUUID() insumoId!: string; }
 class AdjustmentDto {
   @IsUUID() ingredientId!: string;
   @IsNumber() quantity!: number;
@@ -32,5 +33,5 @@ export class InventarioController {
   @Post('ajustes') adjust(@Body() body: AdjustmentDto, @Req() request: AuthenticatedRequest) {
     return this.inventory.adjust(body.ingredientId, body.quantity, body.reason, request.user.id);
   }
-  @Roles('dueno') @Get('movimientos/:id') movements(@Param('id') id: string) { return this.inventory.movements(id); }
+  @Roles('dueno') @Get('movimientos') movements(@Query() query: MovementsQueryDto) { return this.inventory.movements(query.insumoId); }
 }

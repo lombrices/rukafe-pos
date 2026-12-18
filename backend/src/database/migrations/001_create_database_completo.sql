@@ -31,13 +31,13 @@ CREATE TABLE producto (
 );
 CREATE TABLE presentacion (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), producto_id uuid NOT NULL REFERENCES producto(id) ON DELETE CASCADE,
-  nombre text NOT NULL, orden integer NOT NULL DEFAULT 0,
+  nombre text NOT NULL, orden integer NOT NULL DEFAULT 0, activa boolean NOT NULL DEFAULT true,
   CONSTRAINT presentacion_nombre_unico UNIQUE (producto_id, nombre)
 );
 CREATE TABLE precio (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), presentacion_id uuid NOT NULL REFERENCES presentacion(id),
   modalidad modalidad NOT NULL, monto integer NOT NULL CHECK (monto >= 0),
-  vigente_desde timestamptz NOT NULL DEFAULT now(),
+  disponible boolean NOT NULL DEFAULT true, vigente_desde timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT precio_vigencia_unica UNIQUE (presentacion_id, modalidad, vigente_desde)
 );
 CREATE TABLE insumo (
@@ -54,7 +54,8 @@ CREATE TABLE receta_linea (
 CREATE TABLE grupo_opcion (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), nombre text NOT NULL,
   min_sel integer NOT NULL DEFAULT 0 CHECK (min_sel >= 0),
-  max_sel integer NOT NULL CHECK (max_sel >= 0), CHECK (min_sel <= max_sel)
+  max_sel integer NOT NULL CHECK (max_sel >= 0), activo boolean NOT NULL DEFAULT true,
+  CHECK (min_sel <= max_sel)
 );
 CREATE TABLE opcion (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), grupo_opcion_id uuid NOT NULL REFERENCES grupo_opcion(id) ON DELETE CASCADE,

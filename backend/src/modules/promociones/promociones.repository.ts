@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Kysely } from 'kysely';
-import { InjectDb } from '../../database/database.module';
-import type { Database } from '../../database/db.types';
+import { InjectDb } from '../../database/database.module.js';
+import type { Database } from '../../database/db.types.js';
 
 export interface PromotionInput { id?: string; name: string; price: number; active: boolean;
   items: Array<{ presentationId: string; qty: number }>; weekdays: number[] }
@@ -9,6 +9,16 @@ export interface PromotionInput { id?: string; name: string; price: number; acti
 @Injectable()
 export class PromocionesRepository {
   constructor(@InjectDb() private readonly db: Kysely<Database>) {}
+  async list() {
+    const promotions = await this.db.selectFrom('promocion').selectAll().orderBy('activa', 'desc').orderBy('nombre').execute();
+    if (!promotions.length) return { promotions, items: [], days: [] };
+    const ids = promotions.map((promotion) => promotion.id);
+    const [items, days] = await Promise.all([
+      this.db.selectFrom('promocion_item').selectAll().where('promocion_id', 'in', ids).execute(),
+      this.db.selectFrom('promocion_dia').selectAll().where('promocion_id', 'in', ids).orderBy('dia_semana').execute(),
+    ]);
+    return { promotions, items, days };
+  }
   async save(input: PromotionInput) {
     return this.db.transaction().execute(async (tx) => {
       let id = input.id;

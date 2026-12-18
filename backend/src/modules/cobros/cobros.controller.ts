@@ -2,8 +2,8 @@ import { BadRequestException, Body, Controller, Get, Headers, Param, Post, Query
 import { ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMinSize, IsArray, IsIn, IsInt, Min, ValidateNested, isUUID } from 'class-validator';
-import { Roles, type AuthenticatedRequest } from '../../common/auth.guard';
-import { CobrosService } from './cobros.service';
+import { Roles, type AuthenticatedRequest } from '../../common/auth.guard.js';
+import { CobrosService } from './cobros.service.js';
 
 class PaymentDto {
   @IsIn(['efectivo', 'tarjeta', 'transferencia']) medio!: 'efectivo' | 'tarjeta' | 'transferencia';

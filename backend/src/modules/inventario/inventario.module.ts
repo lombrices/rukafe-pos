@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { InventarioController } from './inventario.controller';
-import { InventarioRepository } from './inventario.repository';
-import { InventarioService } from './inventario.service';
-import { CartaModule } from '../carta/carta.module';
-import { ComandasModule } from '../comandas/comandas.module';
+import { InventarioController } from './inventario.controller.js';
+import { InventarioRepository } from './inventario.repository.js';
+import { InventarioService } from './inventario.service.js';
+import { CartaModule } from '../carta/carta.module.js';
+import { ComandasModule } from '../comandas/comandas.module.js';
 
 @Module({ imports: [CartaModule, ComandasModule], controllers: [InventarioController],
   providers: [InventarioRepository, InventarioService], exports: [InventarioService] })

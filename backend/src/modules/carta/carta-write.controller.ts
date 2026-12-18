@@ -2,8 +2,8 @@ import { Body, Controller, Delete, Param, Patch, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMinSize, IsArray, IsBoolean, IsDefined, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
-import { Roles } from '../../common/auth.guard';
-import { CartaWriteService } from './carta-write.service';
+import { Roles } from '../../common/auth.guard.js';
+import { CartaWriteService } from './carta-write.service.js';
 
 class CategoryDto { @IsString() @IsNotEmpty() name!: string; }
 class CategoryPatchDto {

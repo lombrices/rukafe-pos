@@ -1,6 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { CartaService } from './carta.service';
+import { CartaService } from './carta.service.js';
 
 @ApiTags('carta')
 @Controller('carta')

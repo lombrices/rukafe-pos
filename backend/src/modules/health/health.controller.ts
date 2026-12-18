@@ -1,8 +1,8 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
-import { Public } from '../../common/auth.guard';
-import { InjectDb } from '../../database/database.module';
-import type { Database } from '../../database/db.types';
+import { Public } from '../../common/auth.guard.js';
+import { InjectDb } from '../../database/database.module.js';
+import type { Database } from '../../database/db.types.js';
 
 @Public()
 @Controller('health')

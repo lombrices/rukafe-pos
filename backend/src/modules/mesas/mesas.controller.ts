@@ -1,10 +1,11 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { MesasRepository } from './mesas.repository';
+import type { ApiTable } from '@rukafe/domain/api';
+import { MesasRepository } from './mesas.repository.js';
 
 @ApiTags('mesas')
 @Controller('mesas')
 export class MesasController {
   constructor(private readonly tables: MesasRepository) {}
-  @Get() list() { return this.tables.list(); }
+  @Get() list(): Promise<ApiTable[]> { return this.tables.list(); }
 }

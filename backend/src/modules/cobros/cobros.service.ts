@@ -1,20 +1,19 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { Sale } from '@rukafe/domain/types';
+import type { ApiSale, ChargeResult, Payment, SaleDetail } from '@rukafe/domain/api';
 import { itemName, itemRecipe, itemUnitPrice, findOptions } from '@rukafe/domain/rules/pricing';
 import { availableToday } from '@rukafe/domain/rules/catalog';
-import { CartaService } from '../carta/carta.service';
-import { ComandasService } from '../comandas/comandas.service';
-import { InventarioService } from '../inventario/inventario.service';
-import { CobrosRepository } from './cobros.repository';
+import { CartaService } from '../carta/carta.service.js';
+import { ComandasService } from '../comandas/comandas.service.js';
+import { InventarioService } from '../inventario/inventario.service.js';
+import { CobrosRepository } from './cobros.repository.js';
 
-export interface PaymentInput { medio: 'efectivo' | 'tarjeta' | 'transferencia'; monto: number }
 
 @Injectable()
 export class CobrosService {
   constructor(private readonly repo: CobrosRepository, private readonly orders: ComandasService,
     private readonly carta: CartaService, private readonly inventory: InventarioService) {}
 
-  async charge(orderId: string, key: string, tip: number, payments: PaymentInput[], userId: string) {
+  async charge(orderId: string, key: string, tip: number, payments: Payment[], userId: string): Promise<ChargeResult> {
     if (!Number.isInteger(tip) || tip < 0 || !payments.length || payments.some((payment) => !Number.isInteger(payment.monto) || payment.monto <= 0)) {
       throw new UnprocessableEntityException('Propina o pagos inválidos');
     }
@@ -22,12 +21,12 @@ export class CobrosService {
       let existing = await this.repo.findByKey(tx, key);
       if (existing) {
         if (existing.comanda_id !== orderId) throw new ConflictException('Clave usada en otra comanda');
-        return { sale: existing, changedIngredients: [] as string[] };
+        return this.result(existing);
       }
       const order = await this.orders.lock(tx, orderId);
       if (!order || order.estado !== 'abierta') {
         existing = await this.repo.findByKey(tx, key);
-        if (existing?.comanda_id === orderId) return { sale: existing, changedIngredients: [] as string[] };
+        if (existing?.comanda_id === orderId) return this.result(existing);
         throw new ConflictException('Comanda no abierta');
       }
       const catalog = await this.carta.getCarta(new Date(), tx);
@@ -55,6 +54,7 @@ export class CobrosService {
       const sale = await this.repo.insertSale(tx, { orderId, mode: order.modalidad, label,
         subtotal, tip, total, userId, key });
       const changed = new Set<string>();
+      const missing = new Set<string>();
       for (const row of validated) {
         let lineCost = 0;
         const requirement = new Map<string, number>();
@@ -65,6 +65,7 @@ export class CobrosService {
           const consumption = await this.inventory.consume(tx, ingredientId, quantity, sale.id, userId);
           lineCost += consumption.cost;
           changed.add(ingredientId);
+          if (consumption.missing > 0) missing.add(ingredientId);
         }
         const detail = await this.repo.insertDetail(tx, { saleId: sale.id, productId: row.product.id,
           presentationId: row.product.promo ? null : row.presentation.id,
@@ -75,7 +76,7 @@ export class CobrosService {
       }
       for (const payment of payments) await this.repo.insertPayment(tx, sale.id, payment);
       await this.orders.close(tx, orderId);
-      return { sale, changedIngredients: [...changed] };
+      return this.result(sale, [...changed], [...missing]);
     });
   }
   async cancel(id: string, userId: string) {
@@ -88,22 +89,29 @@ export class CobrosService {
       return { id, state: 'anulada' };
     });
   }
-  async sales(from?: Date, to?: Date): Promise<Sale[]> {
-    const rows = await this.repo.list(from, to);
-    return rows.filter((row) => row.estado === 'valida').map((row) => ({
-      id: row.id, at: row.vendida_en.toISOString(), mode: row.modalidad, label: row.etiqueta,
-      subtotal: row.subtotal, tip: row.propina, total: row.total,
-      payment: row.payments[0]?.medio ?? 'efectivo',
+  async sales(from?: Date, to?: Date): Promise<ApiSale[]> {
+    return (await this.repo.list(from, to)).map((row) => this.toApi(row));
+  }
+  async sale(id: string): Promise<SaleDetail> {
+    const row = await this.repo.get(id);
+    if (!row) throw new NotFoundException('Venta no encontrada');
+    return { ...this.toApi(row), state: row.estado };
+  }
+  private result(sale: { id: string; numero: string | number; total: number }, changed: string[] = [],
+    missing: string[] = []): ChargeResult {
+    return { saleId: sale.id, numero: Number(sale.numero), total: sale.total, changedIngredients: changed, missingIngredients: missing };
+  }
+  private toApi(row: NonNullable<Awaited<ReturnType<CobrosRepository['get']>>>): ApiSale {
+    const payments = row.payments.map((payment) => ({ medio: payment.medio, monto: payment.monto }));
+    const [main] = [...payments].sort((a, b) => b.monto - a.monto);
+    return {
+      id: row.id, numero: Number(row.numero), at: row.vendida_en.toISOString(), mode: row.modalidad, label: row.etiqueta,
+      subtotal: row.subtotal, tip: row.propina, total: row.total, payment: main?.medio ?? 'efectivo', payments,
       lines: row.details.map((detail) => ({ productId: detail.producto_id,
         presentationId: detail.presentacion_id ?? detail.promocion_id ?? '',
         name: detail.nombre, qty: detail.cantidad, unitPrice: detail.precio_unitario,
         unitCost: Number(detail.costo_unitario), options: detail.options.map((option) => ({
           id: option.opcion_id, name: option.nombre, price: option.monto })) })),
-    }));
-  }
-  async sale(id: string) {
-    const sale = await this.repo.findById(id);
-    if (!sale) throw new NotFoundException('Venta no encontrada');
-    return sale;
+    };
   }
 }

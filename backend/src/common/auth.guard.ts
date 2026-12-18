@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import { AuthService, type CurrentUser } from '../modules/auth/auth.service';
+import { AuthService, type CurrentUser } from '../modules/auth/auth.service.js';
 
 export const Public = () => SetMetadata('public', true);
 export const Roles = (...roles: Array<CurrentUser['rol']>) => SetMetadata('roles', roles);

@@ -1,7 +1,8 @@
 import { Global, Inject, Injectable, Module, OnModuleDestroy } from '@nestjs/common';
 import { Kysely, PostgresDialect } from 'kysely';
-import { Pool } from 'pg';
-import type { Database } from './db.types';
+import pg from 'pg';
+const { Pool } = pg;
+import type { Database } from './db.types.js';
 
 export const DB = Symbol('DATABASE');
 

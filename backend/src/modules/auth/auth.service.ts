@@ -1,9 +1,11 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { verify } from 'argon2';
-import { AuthRepository } from './auth.repository';
+import { AuthRepository } from './auth.repository.js';
 
-export interface CurrentUser { id: string; nombre: string; email: string; rol: 'dueno' | 'barista' }
+import type { CurrentUser } from '@rukafe/domain/api';
+
+export type { CurrentUser };
 const TTL_SECONDS = 8 * 60 * 60;
 
 @Injectable()

@@ -1,4 +1,5 @@
-import { Client } from 'pg';
+import pg from 'pg';
+const { Client } = pg;
 import { hash } from 'argon2';
 import { stdin, stdout } from 'node:process';
 

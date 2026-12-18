@@ -1,8 +1,8 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { Presentation, Product } from '@rukafe/domain/types';
 import { Kysely } from 'kysely';
-import { InjectDb } from '../../database/database.module';
-import type { Database } from '../../database/db.types';
+import { InjectDb } from '../../database/database.module.js';
+import type { Database } from '../../database/db.types.js';
 
 export type ProductInput = Omit<Product, 'id' | 'promo' | 'presentations'> & {
   id?: string; presentations: Array<Omit<Presentation, 'id'> & { id?: string }>;

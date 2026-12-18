@@ -2,8 +2,8 @@ import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common'
 import { ApiProperty, ApiTags } from '@nestjs/swagger';
 import { IsEmail, IsString, MinLength } from 'class-validator';
 import type { Response } from 'express';
-import { Public, type AuthenticatedRequest } from '../../common/auth.guard';
-import { AuthService } from './auth.service';
+import { Public, type AuthenticatedRequest } from '../../common/auth.guard.js';
+import { AuthService } from './auth.service.js';
 
 class LoginDto {
   @ApiProperty() @IsEmail() email!: string;

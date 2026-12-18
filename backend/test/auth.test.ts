@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hash } from 'argon2';
-import { AuthService } from '../src/modules/auth/auth.service';
-import type { AuthRepository } from '../src/modules/auth/auth.repository';
+import { AuthService } from '../src/modules/auth/auth.service.js';
+import type { AuthRepository } from '../src/modules/auth/auth.repository.js';
 
 process.env.SESSION_SECRET = 'test-secret-with-more-than-32-characters';
 

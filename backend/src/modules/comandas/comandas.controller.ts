@@ -1,8 +1,8 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, IsUUID, Min } from 'class-validator';
-import type { AuthenticatedRequest } from '../../common/auth.guard';
-import { ComandasService } from './comandas.service';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import type { AuthenticatedRequest } from '../../common/auth.guard.js';
+import { ComandasService } from './comandas.service.js';
 
 class OpenOrderDto {
   @IsOptional() @IsInt() @Min(1) table?: number;
@@ -14,13 +14,14 @@ class AddItemDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID(undefined, { each: true }) optionIds?: string[];
   @IsInt() @Min(1) quantity!: number;
 }
+class ListQueryDto { @IsOptional() @IsIn(['abierta', 'cobrada', 'anulada']) estado?: 'abierta' | 'cobrada' | 'anulada'; }
 class QuantityDto { @IsInt() @Min(0) quantity!: number; }
 
 @ApiTags('comandas')
 @Controller('comandas')
 export class ComandasController {
   constructor(private readonly orders: ComandasService) {}
-  @Get() list() { return this.orders.listWithTables(); }
+  @Get() list(@Query() query: ListQueryDto) { return this.orders.list(query.estado); }
   @Post() open(@Body() body: OpenOrderDto, @Req() request: AuthenticatedRequest) {
     return this.orders.open(body.table ?? null, body.name, request.user.id);
   }

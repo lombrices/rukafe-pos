@@ -1,3 +1,0 @@
-BEGIN;
-ALTER TABLE grupo_opcion ADD COLUMN IF NOT EXISTS activo boolean NOT NULL DEFAULT true;
-COMMIT;

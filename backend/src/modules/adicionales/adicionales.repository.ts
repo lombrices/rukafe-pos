@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Kysely, type Transaction } from 'kysely';
-import { InjectDb } from '../../database/database.module';
-import type { Database } from '../../database/db.types';
+import { InjectDb } from '../../database/database.module.js';
+import type { Database } from '../../database/db.types.js';
 
 export interface OptionInput { id?: string; name: string; price: number; recipe: Array<{ ingredientId: string; qty: number }> }
 export interface GroupInput { id?: string; name: string; min: number; max: number; options: OptionInput[] }
@@ -17,6 +17,14 @@ export class AdicionalesRepository {
       .select('comanda_item_opcion.opcion_id').where('comanda.estado', '=', 'abierta')
       .where('comanda_item_opcion.opcion_id', 'in', optionIds).executeTakeFirst();
     return Boolean(used);
+  }
+  async list() {
+    const groups = await this.db.selectFrom('grupo_opcion').selectAll().where('activo', '=', true).orderBy('nombre').execute();
+    const options = groups.length ? await this.db.selectFrom('opcion').selectAll().where('activo', '=', true)
+      .where('grupo_opcion_id', 'in', groups.map((group) => group.id)).orderBy('nombre').execute() : [];
+    const recipes = options.length ? await this.db.selectFrom('opcion_receta_linea').selectAll()
+      .where('opcion_id', 'in', options.map((option) => option.id)).execute() : [];
+    return { groups, options, recipes };
   }
   save(input: GroupInput) {
     return this.db.transaction().execute(async (tx) => {

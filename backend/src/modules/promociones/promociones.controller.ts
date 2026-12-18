@@ -1,9 +1,9 @@
-import { Body, Controller, Delete, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMinSize, IsArray, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, Min, ValidateNested } from 'class-validator';
-import { Roles } from '../../common/auth.guard';
-import { PromocionesService } from './promociones.service';
+import { Roles } from '../../common/auth.guard.js';
+import { PromocionesService } from './promociones.service.js';
 
 class ItemDto { @IsUUID() presentationId!: string; @IsInt() @Min(1) qty!: number; }
 class PromotionDto {
@@ -20,6 +20,7 @@ class PromotionDto {
 @Controller('promociones')
 export class PromocionesController {
   constructor(private readonly promos: PromocionesService) {}
+  @Get() list() { return this.promos.list(); }
   @Post() create(@Body() body: PromotionDto) { return this.promos.save(body); }
   @Patch(':id') update(@Param('id') id: string, @Body() body: PromotionDto) { return this.promos.save({ ...body, id }); }
   @Delete(':id') remove(@Param('id') id: string) { return this.promos.disable(id); }

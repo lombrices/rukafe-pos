@@ -1,18 +1,23 @@
 import { Injectable } from '@nestjs/common';
 import { Kysely, type Transaction } from 'kysely';
-import { InjectDb } from '../../database/database.module';
-import type { Database } from '../../database/db.types';
+import { InjectDb } from '../../database/database.module.js';
+import type { Database } from '../../database/db.types.js';
 
 @Injectable()
 export class ComandasRepository {
   constructor(@InjectDb() private readonly db: Kysely<Database>) {}
-  async snapshot() {
-    const [orders, items, options] = await Promise.all([
-      this.db.selectFrom('comanda').selectAll().where('estado', '=', 'abierta').orderBy('abierta_en').execute(),
-      this.db.selectFrom('comanda_item').innerJoin('comanda', 'comanda.id', 'comanda_item.comanda_id')
-        .selectAll('comanda_item').where('comanda.estado', '=', 'abierta').execute(),
-      this.db.selectFrom('comanda_item_opcion').selectAll().execute(),
-    ]);
+  async snapshot(state: 'abierta' | 'cobrada' | 'anulada' = 'abierta') {
+    let ordersQuery = this.db.selectFrom('comanda').leftJoin('mesa', 'mesa.id', 'comanda.mesa_id')
+      .selectAll('comanda').select('mesa.numero as mesa_numero').where('comanda.estado', '=', state);
+    ordersQuery = state === 'abierta' ? ordersQuery.orderBy('comanda.abierta_en')
+      : ordersQuery.orderBy('comanda.cerrada_en', 'desc').limit(100);
+    const orders = await ordersQuery.execute();
+    if (!orders.length) return { orders, items: [], options: [] };
+    const orderIds = orders.map((order) => order.id);
+    const items = await this.db.selectFrom('comanda_item').selectAll().where('comanda_id', 'in', orderIds)
+      .orderBy('creado_en').execute();
+    const options = items.length ? await this.db.selectFrom('comanda_item_opcion').selectAll()
+      .where('comanda_item_id', 'in', items.map((item) => item.id)).execute() : [];
     return { orders, items, options };
   }
   table(number: number) { return this.db.selectFrom('mesa').selectAll().where('numero', '=', number).executeTakeFirst(); }
@@ -20,7 +25,6 @@ export class ComandasRepository {
     return this.db.insertInto('comanda').values({ mesa_id: tableId, nombre_cliente: name, modalidad: mode,
       usuario_id: userId, cerrada_en: null }).returning('id').executeTakeFirstOrThrow();
   }
-  tableById(id: string) { return this.db.selectFrom('mesa').selectAll().where('id', '=', id).executeTakeFirst(); }
   get(id: string) { return this.db.selectFrom('comanda').selectAll().where('id', '=', id).executeTakeFirst(); }
   async lock(tx: Transaction<Database>, id: string) {
     return tx.selectFrom('comanda').selectAll().where('id', '=', id).forUpdate().executeTakeFirst();
