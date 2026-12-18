@@ -1,11 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import type { Ingredient, Presentation, Product, RecipeLine } from '@rukafe/domain/types';
 import { clp } from '@rukafe/domain/rules/pricing';
-import { api, getIngredients, patch, post, remove, type CatalogResponse } from '../infrastructure/api';
-import { LiveExtrasEditor } from './LiveExtrasEditor';
+import { getIngredients, patch, post, remove, type CatalogResponse } from '../infrastructure/api';
+import { useIsOwner, useRefresh } from './common';
+import { ExtrasEditor } from './ExtrasEditor';
 
 type Draft = Omit<Product, 'promo'>;
 const blankPresentation = (): Presentation => ({ id: '', name: '', prices: {}, recipe: { servir: [] } });
@@ -24,18 +25,17 @@ function RecipeRows({ title, lines, ingredients, onChange }: { title: string; li
         className="w-20 rounded-lg border border-line bg-card p-2 text-xs" /><button type="button" onClick={() => onChange(lines.filter((_, i) => i !== index))} aria-label="Quitar insumo">×</button></div>)}</div>;
 }
 
-export function LiveCatalogEditor({ catalog }: { catalog: CatalogResponse }) {
-  const client = useQueryClient();
-  const me = useQuery({ queryKey: ['me'], queryFn: () => api<{ rol: string }>('/auth/me') });
+export function CatalogEditor({ catalog }: { catalog: CatalogResponse }) {
+  const refresh = useRefresh();
   const inventory = useQuery({ queryKey: ['inventario'], queryFn: getIngredients });
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [categoryName, setCategoryName] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState('');
   const mutation = useMutation({ mutationFn: (work: () => Promise<unknown>) => work(),
-    onSuccess: async () => { setError(''); await client.invalidateQueries({ queryKey: ['carta'] }); },
+    onSuccess: async () => { setError(''); await refresh(); },
     onError: (cause) => setError(cause instanceof Error ? cause.message : String(cause)) });
-  const owner = me.data?.rol === 'dueno';
+  const owner = useIsOwner();
   const categories = catalog.categories.filter((item) => item.id !== 'promociones' && !item.hidden);
   const current = categoryId && categories.some((item) => item.id === categoryId) ? categoryId : categories[0]?.id;
   const ingredients = inventory.data ?? [];
@@ -69,7 +69,7 @@ export function LiveCatalogEditor({ catalog }: { catalog: CatalogResponse }) {
       {owner && <div className="mt-4 flex gap-2"><button onClick={() => setDraft(structuredClone(product))} className="rounded-lg border border-line px-3 py-2 text-sm">Editar</button>
         <button onClick={() => mutation.mutate(() => patch(`/carta/productos/${product.id}/activo`, { active: !product.active }))}
           className="rounded-lg border border-line px-3 py-2 text-sm">{product.active ? 'Desactivar' : 'Activar'}</button></div>}</article>)}</div>
-    {owner && <LiveExtrasEditor catalog={catalog} ingredients={ingredients} />}
+    {owner && <ExtrasEditor catalog={catalog} ingredients={ingredients} />}
     {draft && <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4"><div className="mx-auto my-6 max-w-2xl rounded-2xl bg-card p-6 shadow-xl">
       <h2 className="font-display text-2xl font-bold">{draft.id ? 'Editar producto' : 'Nuevo producto'}</h2>
       <label className="mt-4 block text-sm font-semibold">Nombre<input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })}

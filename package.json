@@ -10,7 +10,7 @@
     "dev": "npm run dev -w frontend",
     "build": "npm run build -w packages/domain && npm run build -w frontend && npm run build -w backend",
     "typecheck": "npm run typecheck -w packages/domain && npm run typecheck -w frontend && npm run typecheck -w backend",
-    "test": "npm run test -w frontend && npm run test -w backend",
+    "test": "npm run test -w packages/domain && npm run test -w frontend && npm run test -w backend",
     "lint": "npm run lint -w frontend && npm run lint -w backend",
     "db:apply": "npm run db:apply -w backend",
     "db:owner": "npm run db:owner -w backend",

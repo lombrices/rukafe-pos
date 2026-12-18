@@ -1,11 +1,16 @@
-import type { Category, Ingredient, Line, OpenOrder, OptionGroup, Product, Sale } from '@rukafe/domain/types';
+// Cliente de la API de NestJS. Los tipos de respuesta vienen de @rukafe/domain/api, el mismo
+// contrato que usan los services del backend: si cambia, falla el typecheck de ambos lados.
+import type {
+  AdjustmentRequest, ApiIngredient, ApiMovement, ApiOrder, ApiPromotion, ApiPurchase, ApiSale, ApiTable,
+  CatalogResponse, ChargeRequest, ChargeResult, CurrentUser, DashboardProducts, DashboardSummary, OrderState,
+} from '@rukafe/domain/api';
+import type { OptionGroup, Unit } from '@rukafe/domain/types';
 
-export type CatalogResponse = { categories: Category[]; lines: Line[]; products: Product[];
-  optionGroups: OptionGroup[]; promosToday: Product[] };
-export type ApiOrder = Omit<OpenOrder, 'items'> & { subtotal: number; items: Array<OpenOrder['items'][number] & { id: string }> };
-export type ApiTable = { id: string; numero: number; activa: boolean; comandaId: string | null };
-export type DashboardSummary = { revenue: number; tips: number; tickets: number; avgTicket: number;
-  margin: number; marginPct: number; llevarShare: number; payments: Record<string, number> };
+export type { ApiIngredient, ApiOrder, CatalogResponse };
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1${path}`, { credentials: 'include', cache: 'no-store',
@@ -14,19 +19,40 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     let message = `Error ${response.status}`;
     try { const body = await response.json(); message = Array.isArray(body.message) ? body.message.join(', ') : body.message ?? message; }
     catch { /* Respuesta sin JSON. */ }
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
-export const getCatalog = () => api<CatalogResponse>('/carta');
-export const getOrders = () => api<ApiOrder[]>('/comandas');
-export const getTables = () => api<ApiTable[]>('/mesas');
-export const getIngredients = () => api<Ingredient[]>('/inventario/insumos');
-export const getSales = () => api<Sale[]>('/ventas');
-
 export const post = <T>(path: string, body: unknown, headers?: HeadersInit) => api<T>(path,
   { method: 'POST', body: JSON.stringify(body), headers });
 export const patch = <T>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
 export const remove = <T>(path: string) => api<T>(path, { method: 'DELETE' });
+
+const range = (from: Date, to: Date) => `?desde=${encodeURIComponent(from.toISOString())}&hasta=${encodeURIComponent(to.toISOString())}`;
+
+export const getMe = () => api<CurrentUser>('/auth/me');
+export const logout = () => api<void>('/auth/logout', { method: 'POST' });
+export const getCatalog = () => api<CatalogResponse>('/carta');
+export const getOptionGroups = () => api<OptionGroup[]>('/adicionales/grupos');
+export const getPromotions = () => api<ApiPromotion[]>('/promociones');
+export const getOrders = (state: OrderState = 'abierta') => api<ApiOrder[]>(`/comandas?estado=${state}`);
+export const getTables = () => api<ApiTable[]>('/mesas');
+export const getIngredients = () => api<ApiIngredient[]>('/inventario/insumos');
+export const getMovements = (ingredientId: string) => api<ApiMovement[]>(`/inventario/movimientos?insumoId=${ingredientId}`);
+export const getPurchases = () => api<ApiPurchase[]>('/compras');
+export const getSales = (from?: Date, to?: Date) => api<ApiSale[]>(`/ventas${from && to ? range(from, to) : ''}`);
+export const getSummary = (from: Date, to: Date) => api<DashboardSummary>(`/dashboard/resumen${range(from, to)}`);
+export const getProductMetrics = (from: Date, to: Date) => api<DashboardProducts>(`/dashboard/productos${range(from, to)}`);
+
+export const chargeOrder = (orderId: string, body: ChargeRequest, idempotencyKey: string) =>
+  post<ChargeResult>(`/comandas/${orderId}/cobrar`, body, { 'Idempotency-Key': idempotencyKey });
+export const cancelSale = (saleId: string) => post<{ id: string; state: 'anulada' }>(`/ventas/${saleId}/anular`, {});
+export const adjustStock = (body: AdjustmentRequest) => post<{ ok: true }>('/inventario/ajustes', body);
+export const createIngredient = (body: { name: string; unit: Unit; minStock: number; perishable: boolean }) =>
+  post<{ id: string }>('/inventario/insumos', body);
+export const updateIngredient = (id: string, body: { name?: string; minStock?: number; perishable?: boolean; active?: boolean }) =>
+  patch<{ id: string }>(`/inventario/insumos/${id}`, body);
+export const registerPurchase = (body: { supplier?: string; note?: string;
+  items: Array<{ ingredientId: string; quantity: number; unitCost: number; expires?: string }> }) => post<{ id: string }>('/compras', body);

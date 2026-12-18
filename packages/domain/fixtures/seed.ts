@@ -1,9 +1,9 @@
 // Datos iniciales del prototipo: la carta real de Rukafe (data/catalog.ts), los insumos
 // esenciales y 4 semanas de ventas simuladas para que el Dashboard tenga historial.
 
-import type { AppState, Ingredient, Mode, Product, Sale, ScheduledSlot } from '@rukafe/domain/types';
-import { addDays, localIso, parseYmd, weekdayMon0, ymd } from '@rukafe/domain/rules/dates';
-import { findPresentation, itemKey, itemName, recipeCost, recipeFor, unitPrice } from '@rukafe/domain/rules/pricing';
+import type { AppState, Ingredient, Mode, Product, Sale, ScheduledSlot } from '../src/types';
+import { addDays, localIso, parseYmd, weekdayMon0, ymd } from '../src/rules/dates';
+import { findPresentation, itemKey, itemName, recipeCost, recipeFor, unitPrice } from '../src/rules/pricing';
 import { seedCategories, seedLines, seedOptionGroups, seedProducts } from './catalog';
 import { seedPhotos } from './photos';
 

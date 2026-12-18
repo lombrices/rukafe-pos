@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import pg from 'pg';
 const { Client } = pg;
-import { seedCategories, seedLines, seedOptionGroups, seedProducts } from '../../frontend/src/data/catalog.js';
-import { seedIngredients, TABLES } from '../../frontend/src/data/seed.js';
+import { seedCategories, seedLines, seedOptionGroups, seedProducts } from '../../packages/domain/fixtures/catalog.js';
+import { seedIngredients, TABLES } from '../../packages/domain/fixtures/seed.js';
 import { addDays, parseYmd, ymd } from '@rukafe/domain/rules/dates';
 
 const id = (kind: string, slug: string) => {

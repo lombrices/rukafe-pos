@@ -1,7 +1,7 @@
 // Fotos de la galería inicial. Se sirven junto a la app desde /photos.
 // El dueño agrega las suyas desde el teléfono y rotan igual por etiqueta.
 
-import type { Photo, PhotoTag } from '@rukafe/domain/types';
+import type { Photo, PhotoTag } from '../src/types';
 
 const seed: [string, string, PhotoTag, number?][] = [
   ['ph-puerta', 'Abrimos hoy', 'apertura', -3],

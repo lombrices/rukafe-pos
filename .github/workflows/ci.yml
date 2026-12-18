@@ -37,4 +37,3 @@ jobs:
         env:
           RUKAFE_INTEGRATION_TEST: '1'
       - run: npm run build
-      - run: npm run build -w backend

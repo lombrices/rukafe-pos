@@ -5,8 +5,8 @@
 // Regla de la carta: para servir hay un precio único (Taza); para llevar hay tamaños
 // (Chico, Mediano, Grande). Si una presentación no tiene precio en una modalidad, no se ofrece en ella.
 
-import type { Category, Line, OptionGroup, Presentation, Product, RecipeLine } from '@rukafe/domain/types';
-import { PROMO_CATEGORY_ID, slug } from '@rukafe/domain/rules/catalog';
+import type { Category, Line, OptionGroup, Presentation, Product, RecipeLine } from '../src/types';
+import { PROMO_CATEGORY_ID, slug } from '../src/rules/catalog';
 
 export const seedCategories = (): Category[] => [
   { id: PROMO_CATEGORY_ID, name: 'Promociones' },

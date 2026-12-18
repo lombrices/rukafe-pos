@@ -1,6 +1,6 @@
 # Ruka.fe POS
 
-Monorepo en migración desde el prototipo Vite. El frontend usa Next.js y el backend NestJS ya tiene autenticación, carta de lectura, comandas, cobros, inventario, compras y resumen de ventas sobre PostgreSQL. **Las pantallas aún usan datos locales del prototipo.** No uses esta versión para registrar ventas reales entre varios dispositivos.
+Monorepo con frontend en Next.js, backend en NestJS (ESM) y PostgreSQL. Las pantallas Vender, Carta, Inventario y Dashboard leen y escriben en la API con TanStack Query: comandas, cobros con varios medios de pago, compras, ajustes y mermas quedan compartidos entre dispositivos. Antes de usarlo con ventas reales faltan los usuarios de Rukafe y el despliegue (fase 5).
 
 ## Requisitos
 
@@ -44,18 +44,19 @@ La cookie de sesión es `HttpOnly`, `SameSite=Lax` y dura 8 horas. Al cerrar ses
 ```bash
 npm run typecheck
 npm run lint
-npm test
+RUKAFE_INTEGRATION_TEST=1 npm test   # con DATABASE_URL apuntando a una base de pruebas (su nombre debe contener "test")
 npm run build
-npm run build -w backend
 ```
 
-El esquema está en [`backend/src/database/migrations/001_create_database_completo.sql`](backend/src/database/migrations/001_create_database_completo.sql). Las reglas puras están en `packages/domain`; las pantallas actuales están en `frontend/src`. Los tests de las reglas del prototipo siguen en `frontend/src/__tests__`.
+Sin `RUKAFE_INTEGRATION_TEST=1` se omiten las pruebas que necesitan PostgreSQL. Las e2e de la API (Supertest) arrancan la app compilada, por eso `npm test -w backend` compila antes.
+
+El esquema está en [`backend/src/database/migrations/001_create_database_completo.sql`](backend/src/database/migrations/001_create_database_completo.sql). Las reglas puras y el contrato de la API (`@rukafe/domain/api`) están en `packages/domain`, con sus tests y los datos de ejemplo en `packages/domain/fixtures`. Las pantallas están en `frontend/src/ui`.
 
 ## Estado de las fases
 
-- Fase 0: monorepo, rutas Next.js y reglas compartidas. El prototipo aún persiste en `localStorage`.
+- Fase 0: monorepo, rutas Next.js y reglas compartidas.
 - Fase 1: esquema de 27 tablas aplicado a Supabase PostgreSQL 17 el 18 de diciembre de 2026 y verificado contra el archivo SQL; tipos Kysely generados, base NestJS, autenticación, roles y CI. Se cargaron productos, insumos y mesas de ejemplo. Faltan usuarios reales y verificación del certificado CA de Supabase antes de producción.
-- Fases 2 a 4: backend de carta de lectura, comandas, cobros, inventario, compras y dashboard agregado. Falta la edición completa de carta y reemplazar el estado local del frontend por API y TanStack Query.
+- Fases 2 a 4: carta, adicionales y promociones editables; mesas, comandas, cobro FIFO con faltante, anulación de ventas, inventario (compras, ajustes, mermas, movimientos) y dashboard con medios de pago y venta por línea, conectados al frontend. Pendiente: pruebas de frontend con MSW y Playwright contra staging.
 - Fases 5 y 6: despliegue y SII, pendientes.
 
 Publicaciones permanece fuera de la navegación. Su código del prototipo se conserva para una fase futura.

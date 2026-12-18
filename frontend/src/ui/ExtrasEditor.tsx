@@ -1,14 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Ingredient, OptionGroup, Product, RecipeLine } from '@rukafe/domain/types';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import type { ApiPromotion } from '@rukafe/domain/api';
+import type { Ingredient, OptionGroup, RecipeLine } from '@rukafe/domain/types';
 import { clp } from '@rukafe/domain/rules/pricing';
-import { patch, post, remove, type CatalogResponse } from '../infrastructure/api';
+import { getOptionGroups, getPromotions, patch, post, remove, type CatalogResponse } from '../infrastructure/api';
+import { ErrorMessage, useRefresh } from './common';
 
 type GroupDraft = OptionGroup;
-type PromoDraft = { id?: string; name: string; price: number; active: boolean;
-  items: Array<{ presentationId: string; qty: number }>; weekdays: number[] };
+type PromoDraft = Omit<ApiPromotion, 'id'> & { id?: string };
 
 function RecipeEditor({ lines, ingredients, onChange }: { lines: RecipeLine[]; ingredients: Ingredient[];
   onChange: (lines: RecipeLine[]) => void }) {
@@ -22,13 +23,15 @@ function RecipeEditor({ lines, ingredients, onChange }: { lines: RecipeLine[]; i
         className="w-16 rounded border border-line bg-card p-1 text-xs" /><button type="button" onClick={() => onChange(lines.filter((_, i) => i !== index))}>×</button></div>)}</div>;
 }
 
-export function LiveExtrasEditor({ catalog, ingredients }: { catalog: CatalogResponse; ingredients: Ingredient[] }) {
-  const client = useQueryClient();
+export function ExtrasEditor({ catalog, ingredients }: { catalog: CatalogResponse; ingredients: Ingredient[] }) {
+  const refresh = useRefresh();
+  const groups = useQuery({ queryKey: ['adicionales'], queryFn: getOptionGroups });
+  const promotions = useQuery({ queryKey: ['promociones'], queryFn: getPromotions });
   const [group, setGroup] = useState<GroupDraft | null>(null);
   const [promo, setPromo] = useState<PromoDraft | null>(null);
   const [error, setError] = useState('');
   const mutation = useMutation({ mutationFn: (work: () => Promise<unknown>) => work(),
-    onSuccess: async () => { setError(''); await client.invalidateQueries({ queryKey: ['carta'] }); },
+    onSuccess: async () => { setError(''); await refresh(); },
     onError: (cause) => setError(cause instanceof Error ? cause.message : String(cause)) });
   const saveGroup = () => {
     if (!group) return;
@@ -42,7 +45,6 @@ export function LiveExtrasEditor({ catalog, ingredients }: { catalog: CatalogRes
       else await post('/promociones', promo); setPromo(null); });
   };
   const products = catalog.products.filter((product) => !product.promo && product.active);
-  const promoProducts = catalog.products.filter((product) => product.promo);
   const productName = (id: string) => {
     for (const product of products) {
       const presentation = product.presentations.find((item) => item.id === id);
@@ -50,18 +52,16 @@ export function LiveExtrasEditor({ catalog, ingredients }: { catalog: CatalogRes
     }
     return 'Presentación';
   };
-  const editPromo = (product: Product) => setPromo({ id: product.id, name: product.name,
-    price: product.presentations[0]?.prices.servir ?? 0, active: product.active,
-    items: product.promo?.items.map((item) => ({ presentationId: item.presentationId, qty: item.qty })) ?? [],
-    weekdays: product.promo?.weekdays ?? [] });
+  const editPromo = (item: ApiPromotion) => setPromo(structuredClone(item));
   const updateOption = (index: number, changes: Partial<GroupDraft['options'][number]>) => {
     setGroup((current) => current && ({ ...current, options: current.options.map((item, i) => i === index ? { ...item, ...changes } : item) }));
   };
   return <div className="mt-10 grid gap-8 lg:grid-cols-2">
     {error && <p role="alert" className="lg:col-span-2 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+    <div className="lg:col-span-2"><ErrorMessage error={groups.error ?? promotions.error} /></div>
     <section><div className="mb-3 flex items-center justify-between"><h2 className="font-display text-xl font-bold">Adicionales</h2>
       <button onClick={() => setGroup({ id: '', name: '', min: 0, max: 0, options: [] })} className="rounded-xl bg-forest px-3 py-2 text-sm font-semibold text-white">+ Grupo</button></div>
-      <div className="space-y-2">{catalog.optionGroups.map((item) => <div key={item.id} className="flex items-center justify-between rounded-xl bg-card p-3">
+      <div className="space-y-2">{(groups.data ?? []).map((item) => <div key={item.id} className="flex items-center justify-between rounded-xl bg-card p-3">
         <div><strong>{item.name}</strong><span className="ml-2 text-xs text-muted">{item.options.length} opciones · {item.min} a {item.max}</span></div>
         <div className="flex gap-2"><button onClick={() => setGroup(structuredClone(item))} className="text-sm font-semibold text-forest">Editar</button>
           <button onClick={() => { if (window.confirm(`¿Quitar ${item.name}?`)) mutation.mutate(() => remove(`/adicionales/grupos/${item.id}`)); }}
@@ -69,8 +69,8 @@ export function LiveExtrasEditor({ catalog, ingredients }: { catalog: CatalogRes
     <section><div className="mb-3 flex items-center justify-between"><h2 className="font-display text-xl font-bold">Promociones</h2>
       <button onClick={() => setPromo({ name: '', price: 0, active: true, items: [], weekdays: [] })}
         className="rounded-xl bg-forest px-3 py-2 text-sm font-semibold text-white">+ Promoción</button></div>
-      <div className="space-y-2">{promoProducts.map((item) => <div key={item.id} className="flex items-center justify-between rounded-xl bg-card p-3">
-        <div><strong>{item.name}</strong><span className="ml-2 text-xs text-muted">{clp(item.presentations[0]?.prices.servir ?? 0)} · {item.active ? 'Activa' : 'Inactiva'}</span></div>
+      <div className="space-y-2">{(promotions.data ?? []).map((item) => <div key={item.id} className="flex items-center justify-between rounded-xl bg-card p-3">
+        <div><strong>{item.name}</strong><span className="ml-2 text-xs text-muted">{clp(item.price)} · {item.active ? 'Activa' : 'Inactiva'}</span></div>
         <div className="flex gap-2"><button onClick={() => editPromo(item)} className="text-sm font-semibold text-forest">Editar</button>
           <button onClick={() => { if (window.confirm(`¿Desactivar ${item.name}?`)) mutation.mutate(() => remove(`/promociones/${item.id}`)); }}
             className="text-sm text-tomato">Quitar</button></div></div>)}</div></section>
