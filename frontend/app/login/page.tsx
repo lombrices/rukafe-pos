@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import logo from '../../src/assets/logo-blanco.png';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -25,10 +26,14 @@ export default function LoginPage() {
     finally { setLoading(false); }
   }
 
-  return <main className="min-h-screen grid place-items-center bg-page px-4 text-ink">
-    <form onSubmit={submit} className="w-full max-w-sm rounded-2xl bg-card p-8 shadow-lg space-y-5">
-      <h1 className="font-display text-3xl font-bold">Ruka.fe POS</h1>
-      <p className="text-muted">Ingresa para abrir la caja.</p>
+  return <main className="min-h-screen grid place-items-center bg-forest px-4 text-ink font-sans">
+    <form onSubmit={submit} className="w-full max-w-sm space-y-5">
+      <div className="flex items-center justify-center gap-2.5 pb-2">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={logo.src} alt="Ruka.fe" className="h-9" /><span className="text-forest-300 text-sm">Neltume</span>
+      </div>
+      <div className="rounded-3xl bg-card p-8 shadow-lg space-y-5">
+      <h1 className="text-2xl font-extrabold tracking-tight">Abrir la caja</h1>
       <label className="block text-sm font-semibold">Correo
         <input name="email" type="email" autoComplete="username" required className="mt-2 w-full rounded-xl border border-line bg-page px-3 py-3" />
       </label>
@@ -36,7 +41,8 @@ export default function LoginPage() {
         <input name="password" type="password" autoComplete="current-password" required className="mt-2 w-full rounded-xl border border-line bg-page px-3 py-3" />
       </label>
       {error && <p role="alert" className="text-tomato">{error}</p>}
-      <button disabled={loading} className="w-full rounded-xl bg-forest px-4 py-3 font-semibold text-white disabled:opacity-50">{loading ? 'Ingresando…' : 'Ingresar'}</button>
+      <button disabled={loading} className="w-full min-h-[52px] rounded-2xl bg-copper hover:bg-copper-600 px-4 font-bold text-white disabled:opacity-50">{loading ? 'Ingresando…' : 'Ingresar'}</button>
+      </div>
     </form>
   </main>;
 }

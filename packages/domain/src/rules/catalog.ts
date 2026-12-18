@@ -78,18 +78,38 @@ export const priceRange = (p: Product, mode: Mode) => {
 /** Vasos con tapa que se suman al vender para llevar, por tamaño. */
 export const CUP_IDS = ['vaso-chico', 'vaso-mediano', 'vaso-grande'] as const;
 export type CupId = (typeof CUP_IDS)[number];
+/** Id real del insumo de cada vaso (en la base son UUID); por defecto, el mismo nombre lógico. */
+export type CupIngredients = Record<CupId, string>;
+const IDENTITY_CUPS: CupIngredients = { 'vaso-chico': 'vaso-chico', 'vaso-mediano': 'vaso-mediano', 'vaso-grande': 'vaso-grande' };
+
+/** Reconoce los vasos del inventario por su nombre (Vasos chicos, Vaso mediano…). */
+export const cupIngredients = (ingredients: Array<{ id: string; name: string }>): Partial<CupIngredients> => {
+  const out: Partial<CupIngredients> = {};
+  for (const ing of ingredients) {
+    const n = ing.name.toLowerCase();
+    if (!n.startsWith('vaso')) continue;
+    const cup = n.includes('chico') ? 'vaso-chico' : n.includes('mediano') ? 'vaso-mediano' : n.includes('grande') ? 'vaso-grande' : undefined;
+    if (cup && !out[cup]) out[cup] = ing.id;
+  }
+  return out;
+};
 
 const sameLines = (a: RecipeLine[], b: RecipeLine[]) =>
   a.length === b.length && a.every((l, i) => l.ingredientId === b[i].ingredientId && l.qty === b[i].qty);
 
 /** Vaso que suma la receta para llevar, si es la misma de servir más un vaso. */
-export const cupOf = (r: Recipe): CupId | undefined =>
-  CUP_IDS.find((id) => !!r.llevar && sameLines(r.llevar, [...r.servir, { ingredientId: id, qty: 1 }]));
+export const cupOf = (r: Recipe, cups: Partial<CupIngredients> = IDENTITY_CUPS): CupId | undefined =>
+  CUP_IDS.find((id) => !!cups[id] && !!r.llevar && sameLines(r.llevar, [...r.servir, { ingredientId: cups[id]!, qty: 1 }]));
 
 /** Arma la receta desde lo que se edita en Carta: insumos base y el vaso que suma para llevar. */
-export const buildRecipe = (servir: RecipeLine[], cup?: CupId): Recipe => ({
+export const buildRecipe = (servir: RecipeLine[], cup?: CupId, cups: Partial<CupIngredients> = IDENTITY_CUPS): Recipe => ({
   servir,
-  llevar: cup ? [...servir, { ingredientId: cup, qty: 1 }] : undefined,
+  llevar: cup && cups[cup] ? [...servir, { ingredientId: cups[cup]!, qty: 1 }] : undefined,
+});
+
+/** Presentación única de una promoción: mismo precio para servir y llevar, sin receta propia. */
+export const promoPresentation = (price?: number): Presentation => ({
+  id: 'promo', name: 'Promo', prices: { servir: price, llevar: price }, recipe: { servir: [] },
 });
 
 /** Vaso sugerido según el nombre del tamaño (Chico, Grande…); mediano si no se reconoce. */

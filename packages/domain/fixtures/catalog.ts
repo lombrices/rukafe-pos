@@ -6,7 +6,9 @@
 // (Chico, Mediano, Grande). Si una presentación no tiene precio en una modalidad, no se ofrece en ella.
 
 import type { Category, Line, OptionGroup, Presentation, Product, RecipeLine } from '../src/types';
-import { PROMO_CATEGORY_ID, slug } from '../src/rules/catalog';
+import { PROMO_CATEGORY_ID, promoPresentation, slug } from '../src/rules/catalog';
+
+export { promoPresentation };
 
 export const seedCategories = (): Category[] => [
   { id: PROMO_CATEGORY_ID, name: 'Promociones' },
@@ -184,9 +186,6 @@ export const seedProducts = (): Product[] => [
 ];
 
 /** Promoción: una sola presentación con el mismo precio para servir y llevar; la receta sale de lo que incluye. */
-export const promoPresentation = (price?: number): Presentation => ({
-  id: 'promo', name: 'Promo', prices: { servir: price, llevar: price }, recipe: { servir: [] },
-});
 
 function promo(id: string, name: string, price: number, items: [string, string, number][], weekdays: number[]): Product {
   return {

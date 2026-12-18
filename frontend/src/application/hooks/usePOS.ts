@@ -1,0 +1,192 @@
+'use client';
+
+import { useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ApiOrder, CatalogResponse, Payment } from '@rukafe/domain/api';
+import type { Ingredient, Mode, PaymentMethod, Product } from '@rukafe/domain/types';
+import { maxUnits, requirementsFor } from '@rukafe/domain/rules/inventory';
+import { cartSubtotal, findPresentation, itemKey, itemUnitPrice, presentationsFor, priceFor } from '@rukafe/domain/rules/pricing';
+import { orderLabel } from '@rukafe/domain/rules/orders';
+import { availableToday } from '@rukafe/domain/rules/catalog';
+import { calcTip, type TipChoice } from '@rukafe/domain/rules/tips';
+import { chargeOrder, getCatalog, getIngredients, getOrders, getTables, patch, post, remove } from '../../infrastructure/api';
+import { errorText, useRefresh, useScreenState } from '../session';
+
+const EMPTY_CATALOG: CatalogResponse = { categories: [], lines: [], products: [], optionGroups: [], promosToday: [] };
+
+export type CheckoutResult =
+  | { ok: true; sale: { total: number; tip: number; label: string; units: number; payments: Payment[]; numero: number };
+    consumed: { ingredient: Ingredient; qty: number }[]; missing: Ingredient[] }
+  | { ok: false; reason: 'error'; message: string };
+
+/** Medio de pago adicional cuando el cliente divide la cuenta (parte en efectivo, el resto con tarjeta). */
+export interface SplitPayment { medio: PaymentMethod; amount: number }
+
+/** Reparte el total: el medio dividido paga su monto y el medio principal, lo que falta. */
+export function paymentsFor(total: number, main: PaymentMethod, split: SplitPayment | null): { payments: Payment[]; valid: boolean } {
+  if (!split) return { payments: [{ medio: main, monto: total }], valid: total > 0 };
+  const rest = total - split.amount;
+  return { payments: [{ medio: split.medio, monto: split.amount }, { medio: main, monto: rest }],
+    valid: Number.isInteger(split.amount) && split.amount > 0 && rest > 0 && split.medio !== main };
+}
+
+/**
+ * Estado y acciones de la pantalla Vender sobre la API: mesas y pedidos para llevar abiertos,
+ * la comanda activa y el cobro. La UI no conoce recetas ni reglas de precio.
+ */
+export function usePOS() {
+  const { today, markChanged, activeOrderId, setActiveOrderId } = useScreenState();
+  const client = useQueryClient();
+  const refresh = useRefresh();
+  const catalogQuery = useQuery({ queryKey: ['carta'], queryFn: getCatalog, refetchInterval: 30_000 });
+  const ordersQuery = useQuery({ queryKey: ['comandas'], queryFn: () => getOrders('abierta'), refetchInterval: 5000 });
+  const tablesQuery = useQuery({ queryKey: ['mesas'], queryFn: getTables, refetchInterval: 15_000 });
+  const ingredientsQuery = useQuery({ queryKey: ['inventario'], queryFn: getIngredients, refetchInterval: 10_000 });
+  const catalog = catalogQuery.data ?? EMPTY_CATALOG;
+  const ingredients = useMemo(() => ingredientsQuery.data ?? [], [ingredientsQuery.data]);
+  const orders = ordersQuery.data ?? [];
+
+  const categories = catalog.categories.filter((c) => !c.hidden);
+  /** Activo y, si es promoción, de un día en que corre. */
+  const forSale = (p: Product) => p.active && availableToday(p, today);
+  /** Primera categoría con algo a la venta hoy (Promociones puede estar vacía). */
+  const first = (categories.find((c) => catalog.products.some((p) => p.categoryId === c.id && forSale(p))) ?? categories[0])?.id ?? '';
+  const [categoryPick, setCategory] = useState<string>('');
+  const category = categories.some((c) => c.id === categoryPick) ? categoryPick : first;
+  const [tipChoice, setTipChoice] = useState<TipChoice>({ kind: 'pct', pct: 10 });
+  const [payment, setPayment] = useState<PaymentMethod>('tarjeta');
+  const [split, setSplit] = useState<SplitPayment | null>(null);
+  const [last, setLast] = useState<CheckoutResult | null>(null);
+  const [paying, setPaying] = useState(false);
+  /** Idempotency-Key por intento de cobro: un doble toque o un reintento no cobra dos veces. */
+  const chargeKey = useRef<{ orderId: string; key: string } | null>(null);
+
+  const active = orders.find((o) => o.id === activeOrderId) ?? null;
+  const mode: Mode = active?.mode ?? 'servir';
+  const fail = (error: unknown) => { setLast({ ok: false, reason: 'error', message: errorText(error) }); void refresh(); };
+
+  const totalOf = (id: string) => {
+    const o = orders.find((x) => x.id === id);
+    return o ? cartSubtotal(o.items, catalog, o.mode, [], today) : 0;
+  };
+
+  /** Stock libre: la API ya descuenta lo comprometido por todas las comandas abiertas. */
+  const free = useMemo(() => ingredients.map((i) => ({ ...i, stock: i.free ?? i.stock })), [ingredients]);
+
+  const tables = (tablesQuery.data ?? []).filter((t) => t.activa).map((t) => ({ n: t.numero, order: orders.find((o) => o.table === t.numero) ?? null }));
+  const takeaway = orders.filter((o) => o.table == null);
+
+  const inCategory = catalog.products.filter((p) => forSale(p) && p.categoryId === category && presentationsFor(p, mode).length > 0);
+  const lines = catalog.lines.filter((l) => inCategory.some((p) => p.lineId === l.id));
+  const [linePick, setLine] = useState<string | null>(null);
+  const line = lines.some((l) => l.id === linePick) ? linePick : null;
+  const products = line ? inCategory.filter((p) => p.lineId === line) : inCategory;
+
+  const qtyInOrder = (productId: string, presentationId?: string) =>
+    active?.items.filter((i) => i.productId === productId && (!presentationId || i.presentationId === presentationId)).reduce((s, i) => s + i.qty, 0) ?? 0;
+
+  const availability = (productId: string, presentationId: string, optionIds?: string[]) =>
+    maxUnits(catalog, { productId, presentationId, optionIds }, mode, free);
+
+  const priceOf = (productId: string, presentationId: string, optionIds?: string[]) => {
+    const { presentation } = findPresentation(catalog.products, productId, presentationId);
+    return presentation
+      ? { price: itemUnitPrice(catalog, { productId, presentationId, optionIds }, mode, 0), base: priceFor(presentation, mode) ?? 0, discount: 0 }
+      : undefined;
+  };
+
+  /** Actualiza la comanda en caché al tiro y luego confirma con la API. */
+  const setOrderCache = (fn: (orders: ApiOrder[]) => ApiOrder[]) =>
+    client.setQueryData<ApiOrder[]>(['comandas'], (current) => fn(current ?? []));
+
+  const change = (productId: string, presentationId: string, delta: number, optionIds?: string[]) => {
+    if (!active) return;
+    if (delta > 0 && availability(productId, presentationId, optionIds) < delta) return;
+    const key = itemKey(productId, presentationId, optionIds);
+    const item = active.items.find((i) => i.key === key);
+    setOrderCache((all) => all.map((o) => o.id !== active.id ? o : {
+      ...o, items: item
+        ? o.items.map((i) => i.key === key ? { ...i, qty: i.qty + delta } : i).filter((i) => i.qty > 0)
+        : [...o.items, { id: `nuevo-${key}`, key, productId, presentationId, optionIds: optionIds ?? [], qty: delta }],
+    }));
+    const request = delta > 0
+      ? post(`/comandas/${active.id}/items`, { productId, presentationId, optionIds: optionIds ?? [], quantity: delta })
+      : item && !item.id.startsWith('nuevo-') ? patch(`/comandas/${active.id}/items/${item.id}`, { quantity: Math.max(0, item.qty + delta) }) : Promise.resolve();
+    request.then(() => client.invalidateQueries({ queryKey: ['comandas'] }), fail)
+      .then(() => client.invalidateQueries({ queryKey: ['inventario'] }));
+  };
+
+  /** Una comanda que quedó vacía se cierra sola al salir de ella, como en el prototipo. */
+  const dropIfEmpty = (keep?: string | null) => {
+    if (active && active.id !== keep && active.items.length === 0) remove(`/comandas/${active.id}`).then(refresh, fail);
+  };
+
+  const open = (table: number | null, name?: string) => {
+    const existing = table != null ? orders.find((o) => o.table === table) : undefined;
+    if (existing) return setActiveOrderId(existing.id);
+    dropIfEmpty();
+    setCategory(first);
+    post<{ id: string }>('/comandas', { table, name: table == null ? name || 'Para llevar' : undefined })
+      .then(async ({ id }) => { await refresh(); setActiveOrderId(id); }, fail);
+  };
+
+  const subtotal = active ? totalOf(active.id) : 0;
+  const tip = calcTip(subtotal, tipChoice);
+  const total = subtotal + tip;
+  const split$ = paymentsFor(total, payment, split);
+
+  const pay = async (): Promise<CheckoutResult | undefined> => {
+    if (!active || paying || !split$.valid) return;
+    if (chargeKey.current?.orderId !== active.id) chargeKey.current = { orderId: active.id, key: crypto.randomUUID() };
+    const required = requirementsFor(active.items, catalog, active.mode);
+    setPaying(true);
+    try {
+      const charged = await chargeOrder(active.id, { tip, payments: split$.payments }, chargeKey.current.key);
+      const byId = new Map(ingredients.map((i) => [i.id, i]));
+      const result: CheckoutResult = { ok: true,
+        sale: { total: charged.total, tip, label: orderLabel(active), units: active.items.reduce((s, i) => s + i.qty, 0),
+          payments: split$.payments, numero: charged.numero },
+        consumed: [...required].flatMap(([id, qty]) => byId.has(id) ? [{ ingredient: byId.get(id)!, qty }] : []),
+        missing: charged.missingIngredients.flatMap((id) => byId.has(id) ? [byId.get(id)!] : []) };
+      chargeKey.current = null;
+      setLast(result);
+      markChanged(charged.changedIngredients);
+      setActiveOrderId(null);
+      setTipChoice({ kind: 'pct', pct: 10 });
+      setSplit(null);
+      await refresh();
+      return result;
+    } catch (error) {
+      fail(error);
+      return { ok: false, reason: 'error', message: errorText(error) };
+    } finally { setPaying(false); }
+  };
+
+  return {
+    loading: catalogQuery.isPending || ordersQuery.isPending || tablesQuery.isPending || ingredientsQuery.isPending,
+    loadError: catalogQuery.error ?? ordersQuery.error ?? tablesQuery.error ?? ingredientsQuery.error,
+    categories,
+    category, setCategory: (id: string) => { setCategory(id); setLine(null); },
+    lines, line, setLine,
+    orders, tables, takeaway, active, totalOf, label: orderLabel,
+    select: (id: string | null) => { dropIfEmpty(id); setSplit(null); setActiveOrderId(id); },
+    open,
+    cancel: () => {
+      if (!active) return;
+      setActiveOrderId(null);
+      remove(`/comandas/${active.id}`).then(refresh, fail);
+    },
+    mode,
+    products, availability, priceOf, qtyInOrder, change,
+    units: active?.items.reduce((s, i) => s + i.qty, 0) ?? 0,
+    subtotal, tip, total,
+    tipChoice, setTipChoice,
+    payment, setPayment,
+    split, setSplit, paymentsValid: split$.valid, payments: split$.payments,
+    pay, paying, last, dismissLast: () => setLast(null),
+    productsAll: catalog.products,
+    forSale,
+    optionGroups: catalog.optionGroups,
+    presentationsOf: (p: Parameters<typeof presentationsFor>[0]) => presentationsFor(p, mode),
+  };
+}

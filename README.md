@@ -59,4 +59,4 @@ El esquema está en [`backend/src/database/migrations/001_create_database_comple
 - Fases 2 a 4: carta, adicionales y promociones editables; mesas, comandas, cobro FIFO con faltante, anulación de ventas, inventario (compras, ajustes, mermas, movimientos) y dashboard con medios de pago y venta por línea, conectados al frontend. Pendiente: pruebas de frontend con MSW y Playwright contra staging.
 - Fases 5 y 6: despliegue y SII, pendientes.
 
-Publicaciones permanece fuera de la navegación. Su código del prototipo se conserva para una fase futura.
+Publicaciones permanece fuera de la navegación. Su pantalla del prototipo queda en el historial de `main` para retomarla en una fase futura.

@@ -133,3 +133,15 @@ describe('precios de comanda', () => {
     expect(cartSubtotal(cart, s, 'llevar', [], today)).toBe(4400 * 2 + 2500);
   });
 });
+
+describe('minutesOpen', () => {
+  it('acepta fechas UTC de la API y fechas locales', async () => {
+    const { minutesOpen } = await import('../src/rules/orders');
+    const now = new Date('2026-12-18T15:30:00Z');
+    expect(minutesOpen({ openedAt: '2026-12-18T14:59:59.877Z' }, now)).toBe(30);
+    const local = new Date(now.getTime() - 45 * 60_000);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const iso = `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}T${pad(local.getHours())}:${pad(local.getMinutes())}:00`;
+    expect(minutesOpen({ openedAt: iso }, now)).toBe(45);
+  });
+});

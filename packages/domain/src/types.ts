@@ -71,6 +71,9 @@ export interface Product {
   promo?: PromoDeal;
 }
 
+/** Producto en edición: sin id mientras no se guarda. */
+export type ProductDraft = Omit<Product, 'id'> & { id?: string };
+
 /** Un producto de la carta dentro de una promoción. */
 export interface PromoItem {
   productId: string;
