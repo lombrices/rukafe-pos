@@ -1,0 +1,39 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: rukafe
+          POSTGRES_USER: rukafe
+          POSTGRES_PASSWORD: rukafe_local
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rukafe -d rukafe"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://rukafe:rukafe_local@localhost:5432/rukafe
+      SESSION_SECRET: ci-session-secret-with-at-least-32-characters
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run db:apply
+      - run: npm run db:seed-demo
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+        env:
+          RUKAFE_INTEGRATION_TEST: '1'
+      - run: npm run build

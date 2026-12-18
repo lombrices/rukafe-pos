@@ -1,88 +1,62 @@
-# Rukafe POS · prototipo
+# Ruka.fe POS
 
-Prototipo funcional de la web para **Ruka.fe**, cafetería de especialidad en Neltume (Hackatón Neltume).
-Incluye punto de venta con comandas por mesa, carta editable con promociones, inventario de insumos clave,
-publicaciones para Instagram y dashboard de ventas.
-
-Stack: React 18 + TypeScript + Vite + Tailwind CSS + Lucide + Recharts. Los datos se guardan en `localStorage`
-(no hay backend todavía).
+Monorepo con frontend en Next.js, backend en NestJS (ESM) y PostgreSQL. Las pantallas Vender, Carta, Inventario y Dashboard leen y escriben en la API con TanStack Query: comandas, cobros con varios medios de pago, compras, ajustes y mermas quedan compartidos entre dispositivos. Antes de usarlo con ventas reales faltan los usuarios de Rukafe y el despliegue (fase 5).
 
 ## Requisitos
 
-- Node.js 18 o superior (probado con Node 22)
-- npm
+Node.js 22, npm y PostgreSQL 16. `docker compose` puede levantar PostgreSQL si está instalado.
 
-## Instalación y uso
-
-```bash
-npm install
-npm run dev          # servidor de desarrollo en http://localhost:5173
-```
-
-Otros comandos:
+## Preparar el entorno
 
 ```bash
-npm test             # tests de reglas de negocio (Vitest)
-npm run typecheck    # chequeo de tipos con TypeScript
-npm run build        # genera dist/index.html autocontenido (un solo archivo)
+npm ci
+docker compose up -d postgres
+export DATABASE_URL=postgres://rukafe:rukafe_local@localhost:5432/rukafe
+export SESSION_SECRET="una-clave-aleatoria-de-al-menos-32-caracteres"
+npm run db:apply
+npm run db:seed-demo # Solo en una base vacía, para pruebas
+npm run db:owner -- "Nombre Dueña" duena@rukafe.cl
 ```
 
-## Secciones de la app
+`db:apply` solo admite una base vacía; **la migración 001 ya está aplicada al proyecto Supabase configurado**. No la ejecutes de nuevo allí. Guarda los secretos en variables de entorno. En producción, configura `API_INTERNAL_URL` en Next.js si la API no está en `http://localhost:3001`.
 
-| Sección        | Qué hace |
-|----------------|----------|
-| Vender         | Comandas abiertas por mesa y pedidos para llevar, productos con + y −, propinas y cobro |
-| Carta          | Edición de categorías, productos, presentaciones (taza / Chico, Mediano, Grande), adicionales, recetas y promociones |
-| Inventario     | 8 a 10 insumos clave, compras, vencimiento de perecibles, stock comprometido y alertas |
-| Publicaciones  | Ideas de posts por reglas sobre los datos, calendario de historias y galería de fotos (en pausa) |
-| Dashboard      | KPIs, productos estrella, venta por hora y por día, resultado de promociones |
+### Usar Supabase para PostgreSQL
 
-## Arquitectura en capas
+1. En el proyecto de Supabase, abre **Connect → Connection string**. Copia la URI de **Session pooler** para `DATABASE_URL` si tu servidor solo tiene IPv4; usa **Direct connection** si tiene IPv6. Para `MIGRATION_DATABASE_URL`, usa la URI de **Direct connection** cuando esté disponible. No uses el pooler en modo *transaction* para esta API.
+2. En `backend/.env`, agrega `DATABASE_URL=...` y `MIGRATION_DATABASE_URL=...` con las URI copiadas y la contraseña de la **base de datos**. Los comandos del backend leen ese archivo automáticamente. Para cifrar sin certificado CA, añade `sslmode=require&uselibpqcompat=true` a cada URL: esta versión de `pg` interpreta `sslmode=require` como verificación completa si se omite `uselibpqcompat=true`. Para verificar también la identidad del servidor, usa el certificado CA del proyecto y `sslmode=verify-full`. Las variables `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` no reemplazan estas conexiones. No incluyas contraseñas en el repositorio ni en el frontend.
+3. Ejecuta `npm run db:check` para verificar la conexión de la API y `npm run db:check -- --migration` para la conexión de migración. Después aplica `npm run db:apply` **una sola vez** al proyecto nuevo y crea el usuario dueño con `npm run db:owner -- "Nombre" correo@ejemplo.cl`. El comando solicita la contraseña sin mostrarla en pantalla ni dejarla en el historial del shell.
 
-```
-src/
-  domain/            Reglas puras, sin React ni persistencia
-    types.ts         Entidades: Product, Variant, Recipe, Ingredient, Sale, Photo, ScheduledSlot…
-    rules/
-      catalog.ts     Presentaciones, adicionales y edición de la carta
-      pricing.ts     Precio servir/llevar, variantes, promociones, costo de receta
-      tips.ts        Cálculo de propina (%, monto libre, redondeo)
-      orders.ts      Comandas abiertas
-      inventory.ts   Descuento por receta, FIFO por vencimiento, compras, alertas
-      metrics.ts     KPIs, productos estrella, venta por hora/día, resultado de promociones
-      suggestions.ts Ideas para Instagram, rotación de fotos, calendario, recordatorios
-      dates.ts       Utilidades de fechas
-  application/       Casos de uso y hooks que conectan el dominio con la UI
-    usecases.ts      checkout, registerPurchase, scheduleIdea, toggleSkip, setPause… (estado → estado)
-    store.tsx        Estado único de la app, compartido por todas las secciones
-    hooks/           usePOS, useCatalog, useInventory, usePublications, useDashboard
-  infrastructure/    Repositorio de estado (localStorage). En el MVP real: API NestJS + PostgreSQL
-  data/              Carta real de Rukafe, recetas e insumos referenciales, historial simulado, fotos
-  ui/                Componentes y pantallas, sin lógica de negocio
-  __tests__/         Tests de las reglas de negocio
-public/photos/       Fotos usadas en la carta y las publicaciones
-```
+Supabase aquí aloja PostgreSQL. La API de Supabase y sus claves públicas no se usan para vender o cobrar: esas operaciones pasan por NestJS. El login actual también sigue en NestJS. La base local de `docker-compose.yml` sirve para desarrollo y CI.
 
-La regla es que la UI solo llama a hooks de `application/`, y `application/` solo usa funciones puras de `domain/`.
-Así las reglas se testean sin React y el repositorio de `infrastructure/` se puede cambiar por una API sin tocar la UI.
+## Ejecutar
 
-## Flujo conectado
-
-`Vender → payOrder() → checkout()` valida stock, descuenta insumos según la receta del modo (para llevar usa más
-leche y un vaso), guarda la venta con su propina, y el store único actualiza Inventario y Dashboard al instante.
-Lo pedido en comandas abiertas cuenta como stock comprometido hasta que se cobra. Una promoción creada en Carta
-(o agendada desde Publicaciones) aplica el descuento en Vender y su resultado se mide en Dashboard.
-
-## Tests
-
-`src/__tests__/rules.test.ts` cubre propinas, recetas e inventario, flujo de venta, comandas abiertas, reglas de
-Instagram, y la carta (presentaciones, adicionales, edición, recetas y promociones).
+En dos terminales con las variables anteriores:
 
 ```bash
-npm test
+npm run dev -w backend  # http://localhost:3001/api/docs
+npm run dev              # http://localhost:3000/login
 ```
 
-## Notas
+La cookie de sesión es `HttpOnly`, `SameSite=Lax` y dura 8 horas. Al cerrar sesión se invalidan las sesiones de ese usuario. El middleware de Next.js redirige a `/login`; la API valida la firma, vigencia, usuario activo y rol en cada petición protegida.
 
-Los precios de la carta vienen de la carta real (diciembre 2026). Los precios de pastelería y tortas, las recetas
-y los costos son referenciales y hay que confirmarlos con el cliente.
+## Verificar
+
+```bash
+npm run typecheck
+npm run lint
+RUKAFE_INTEGRATION_TEST=1 npm test   # con DATABASE_URL apuntando a una base de pruebas (su nombre debe contener "test")
+npm run build
+```
+
+Sin `RUKAFE_INTEGRATION_TEST=1` se omiten las pruebas que necesitan PostgreSQL. Las e2e de la API (Supertest) arrancan la app compilada, por eso `npm test -w backend` compila antes.
+
+El esquema está en [`backend/src/database/migrations/001_create_database_completo.sql`](backend/src/database/migrations/001_create_database_completo.sql). Las reglas puras y el contrato de la API (`@rukafe/domain/api`) están en `packages/domain`, con sus tests y los datos de ejemplo en `packages/domain/fixtures`. Las pantallas están en `frontend/src/ui`.
+
+## Estado de las fases
+
+- Fase 0: monorepo, rutas Next.js y reglas compartidas.
+- Fase 1: esquema de 27 tablas aplicado a Supabase PostgreSQL 17 el 18 de diciembre de 2026 y verificado contra el archivo SQL; tipos Kysely generados, base NestJS, autenticación, roles y CI. Se cargaron productos, insumos y mesas de ejemplo. Faltan usuarios reales y verificación del certificado CA de Supabase antes de producción.
+- Fases 2 a 4: carta, adicionales y promociones editables; mesas, comandas, cobro FIFO con faltante, anulación de ventas, inventario (compras, ajustes, mermas, movimientos) y dashboard con medios de pago y venta por línea, conectados al frontend. Pendiente: pruebas de frontend con MSW y Playwright contra staging.
+- Fases 5 y 6: despliegue y SII, pendientes.
+
+Publicaciones permanece fuera de la navegación. Su pantalla del prototipo queda en el historial de `main` para retomarla en una fase futura.
