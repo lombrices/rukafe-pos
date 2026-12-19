@@ -90,8 +90,8 @@ export class CobrosService {
       return { id, state: 'anulada' };
     });
   }
-  async sales(from?: Date, to?: Date): Promise<ApiSale[]> {
-    return (await this.repo.list(from, to)).map((row) => this.toApi(row));
+  async sales(from?: Date, to?: Date, limit?: number): Promise<ApiSale[]> {
+    return (await this.repo.list(from, to, limit)).map((row) => this.toApi(row));
   }
   async sale(id: string): Promise<SaleDetail> {
     const row = await this.repo.get(id);

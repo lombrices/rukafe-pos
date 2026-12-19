@@ -58,7 +58,7 @@ El esquema está en [`backend/src/database/migrations/001_create_database_comple
 
 - Fase 0: monorepo, rutas Next.js y reglas compartidas.
 - Fase 1: esquema de 27 tablas aplicado a Supabase PostgreSQL 17 el 18 de diciembre de 2026 y verificado contra el archivo SQL; tipos Kysely generados, base NestJS, autenticación, roles y CI. Se cargaron productos, insumos y mesas de ejemplo. Las migraciones `002` y `003` se aplicaron a Supabase. Faltan usuarios reales y verificación del certificado CA de Supabase antes de producción.
-- Fases 2 a 4: carta, adicionales y promociones editables; mesas, comandas, cobro FIFO con faltante, anulación de ventas, inventario (compras, ajustes, mermas, movimientos) y dashboard con medios de pago y venta por línea, conectados al frontend. Pendiente: pruebas de frontend con MSW y Playwright contra staging.
+- Fases 2 a 4: carta, adicionales y promociones editables; mesas, comandas, cobro FIFO con faltante, anulación de ventas, inventario (compras, ajustes, mermas, movimientos) y dashboard conectados al frontend. El Dashboard tiene pestañas Resumen, Carta e Inventario, filtros Hoy / Semana / Mes / Fechas con comparación contra los mismos días del período anterior, cálculos en PostgreSQL en hora de Chile (`/dashboard/resumen`, `/dashboard/carta`, `/dashboard/inventario`) y exportación de las ventas del período a CSV para Excel. Pendiente: pruebas de frontend con MSW y Playwright contra staging.
 - Fases 5 y 6: despliegue y SII, pendientes.
 
 Publicaciones permanece fuera de la navegación. Su pantalla del prototipo queda en el historial de `main` para retomarla en una fase futura.

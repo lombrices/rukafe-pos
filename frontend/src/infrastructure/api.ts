@@ -2,9 +2,10 @@
 // contrato que usan los services del backend: si cambia, falla el typecheck de ambos lados.
 import type {
   AdjustmentRequest, ApiIngredient, ApiMovement, ApiOrder, ApiPromotion, ApiPurchase, ApiSale, ApiTable,
-  CatalogResponse, ChargeRequest, ChargeResult, CurrentUser, DashboardProducts, DashboardSummary, OrderState,
+  CatalogResponse, ChargeRequest, ChargeResult, CurrentUser, DashboardInventory, DashboardMenu, DashboardOverview, OrderState,
 } from '@rukafe/domain/api';
 import type { OptionGroup, Unit } from '@rukafe/domain/types';
+import type { Period } from '@rukafe/domain/rules/periods';
 
 export type { ApiIngredient, ApiOrder, CatalogResponse };
 
@@ -44,9 +45,13 @@ export const getTables = () => api<ApiTable[]>('/mesas');
 export const getIngredients = () => api<ApiIngredient[]>('/inventario/insumos');
 export const getMovements = (ingredientId: string) => api<ApiMovement[]>(`/inventario/movimientos?insumoId=${ingredientId}`);
 export const getPurchases = () => api<ApiPurchase[]>('/compras');
-export const getSales = (from?: Date, to?: Date) => api<ApiSale[]>(`/ventas${from && to ? range(from, to) : ''}`);
-export const getSummary = (from: Date, to: Date) => api<DashboardSummary>(`/dashboard/resumen${range(from, to)}`);
-export const getProductMetrics = (from: Date, to: Date) => api<DashboardProducts>(`/dashboard/productos${range(from, to)}`);
+export const getSales = (from: Date, to: Date, limit?: number) =>
+  api<ApiSale[]>(`/ventas${range(from, to)}${limit ? `&limite=${limit}` : ''}`);
+/** Días locales del período (YYYY-MM-DD, inclusivos): el backend los cuenta en hora de Chile. */
+const period = (p: Period, compare = false) => `?desde=${p.from}&hasta=${p.to}${compare ? `&compararDesde=${p.compareFrom}&compararHasta=${p.compareTo}` : ''}`;
+export const getDashboardOverview = (p: Period) => api<DashboardOverview>(`/dashboard/resumen${period(p, true)}`);
+export const getDashboardMenu = (p: Period) => api<DashboardMenu>(`/dashboard/carta${period(p)}`);
+export const getDashboardInventory = (p: Period) => api<DashboardInventory>(`/dashboard/inventario${period(p)}`);
 
 export const chargeOrder = (orderId: string, body: ChargeRequest, idempotencyKey: string) =>
   post<ChargeResult>(`/comandas/${orderId}/cobrar`, body, { 'Idempotency-Key': idempotencyKey });
