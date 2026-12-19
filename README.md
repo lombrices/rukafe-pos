@@ -1,6 +1,6 @@
 # Ruka.fe POS
 
-Para desplegar un entorno de prueba con Vercel, Render y Supabase, consulta [DEPLOY_STAGING.md](DEPLOY_STAGING.md).
+Para desplegar en producción (Supabase, Render y Vercel), consulta [DEPLOY.md](DEPLOY.md). Para un entorno de prueba, [DEPLOY_STAGING.md](DEPLOY_STAGING.md).
 
 Monorepo con frontend en Next.js, backend en NestJS (ESM) y PostgreSQL. Las pantallas Vender, Carta, Inventario y Dashboard leen y escriben en la API con TanStack Query: comandas, cobros con varios medios de pago, compras, ajustes y mermas quedan compartidos entre dispositivos. Antes de usarlo con ventas reales faltan los usuarios de Rukafe y el despliegue (fase 5).
 

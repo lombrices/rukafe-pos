@@ -1,12 +1,14 @@
 # Desplegar Ruka.fe POS para pruebas
 
+> `render.yaml` ahora describe la API de **producción** (ver [DEPLOY.md](DEPLOY.md)). Para un entorno de prueba, crea en Render un **Web Service** desde el repositorio con el mismo Dockerfile (`./backend/Dockerfile`, contexto `.`), plan gratis y las variables de abajo, en vez de usar el Blueprint.
+
 La página Next.js se aloja en Vercel, la API NestJS en Render y PostgreSQL en el proyecto Supabase ya configurado. La página usa `/api/v1/*` en su propio dominio; Next.js reenvía esas solicitudes a Render mediante `API_INTERNAL_URL`. La cookie de sesión queda asociada al dominio de la página.
 
 ## 1. API en Render
 
 1. Sube `render.yaml` y el código a `main` en GitHub.
-2. En Render, abre **New → Blueprint** y conecta `lombrices/rukafe-pos`. Render creará `rukafe-api-staging` con el Dockerfile del backend y la comprobación `/api/v1/health`.
-3. Cuando Render pida `DATABASE_URL`, pega la URI de **Session pooler** de Supabase con contraseña y TLS. Puedes usar la conexión que ya funciona en `backend/.env` local. No pegues esa URI en GitHub ni en Vercel. `SESSION_SECRET` se genera en Render.
+2. En Render, crea un **Web Service** desde `lombrices/rukafe-pos` con runtime Docker, Dockerfile `./backend/Dockerfile`, contexto `.`, comprobación `/api/v1/health` y las variables `NODE_ENV=production` y `PORT=10000`.
+3. Cuando Render pida `DATABASE_URL`, pega la URI de **Session pooler** de Supabase con contraseña y TLS. Puedes usar la conexión que ya funciona en `backend/.env` local. No pegues esa URI en GitHub ni en Vercel. Agrega también `SESSION_SECRET` con un valor aleatorio de al menos 32 caracteres.
 4. Espera a que el servicio esté activo y visita `https://<tu-api>.onrender.com/api/v1/health`. Debe responder `{"status":"ok"}`. Copia la URL base de la API, sin `/api/v1/health`.
 
 El esquema `001` y las migraciones `002` y `003` ya están aplicados a la base Supabase actual. En otra base, ejecuta `npm run db:apply` antes de iniciar esta versión de la API. Esta base contiene datos de demostración; úsala solo para pruebas. El plan gratis de Render puede tardar en despertar después de estar inactivo; abre primero la URL de salud si la página parece demorarse.
