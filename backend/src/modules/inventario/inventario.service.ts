@@ -40,13 +40,26 @@ export class InventarioService {
     });
   }
   async create(data: { name: string; unit: 'g' | 'ml' | 'u'; minStock: number; perishable: boolean }) {
-    if (!data.name.trim()) throw new BadRequestException('Nombre requerido');
-    return this.repo.createIngredient(data);
+    const name = data.name.trim();
+    if (!name) throw new BadRequestException('Nombre requerido');
+    const row = await this.repo.createIngredient({ ...data, name });
+    if (!row) throw new BadRequestException(`Ya existe un insumo llamado "${name}"`);
+    return row;
   }
-  async update(id: string, data: { name?: string; minStock?: number; perishable?: boolean; active?: boolean }) {
-    const updated = await this.repo.updateIngredient(id, data);
+  async update(id: string, data: { name?: string; minStock?: number; perishable?: boolean }) {
+    const name = data.name?.trim();
+    const updated = await this.repo.updateIngredient(id, { ...data, name }).catch((error: { code?: string }) => {
+      // Nombre único (también entre los eliminados, que conservan su nombre).
+      if (error.code === '23505') throw new BadRequestException(`Ya existe un insumo llamado "${name}"`);
+      throw error;
+    });
     if (!updated) throw new NotFoundException('Insumo no encontrado');
     return updated;
+  }
+  async deactivate(id: string) {
+    const removed = await this.repo.deactivate(id);
+    if (!removed) throw new NotFoundException('Insumo no encontrado');
+    return { ok: true, ...removed };
   }
   async adjust(id: string, quantity: number, reason: string, userId: string) {
     if (!quantity || !reason.trim()) throw new BadRequestException('Cantidad y motivo requeridos');

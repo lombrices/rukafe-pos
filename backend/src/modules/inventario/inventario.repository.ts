@@ -13,16 +13,33 @@ export class InventarioRepository {
     ]);
     return { ingredients, lots };
   }
+  /**
+   * Crea el insumo o, si existe uno eliminado (inactivo) con el mismo nombre y unidad, lo reactiva.
+   * Devuelve undefined si el nombre ya lo usa un insumo activo o uno eliminado de otra unidad.
+   */
   createIngredient(data: { name: string; unit: 'g' | 'ml' | 'u'; minStock: number; perishable: boolean }) {
     return this.db.insertInto('insumo').values({ nombre: data.name, unidad: data.unit,
-      stock_minimo: data.minStock, perecible: data.perishable }).returning('id').executeTakeFirstOrThrow();
+      stock_minimo: data.minStock, perecible: data.perishable })
+      .onConflict((oc) => oc.column('nombre').doUpdateSet((eb) => ({ activo: true,
+        stock_minimo: eb.ref('excluded.stock_minimo'), perecible: eb.ref('excluded.perecible') }))
+        .where('insumo.activo', '=', false).whereRef('insumo.unidad', '=', 'excluded.unidad'))
+      .returning('id').executeTakeFirst();
   }
-  updateIngredient(id: string, data: { name?: string; minStock?: number; perishable?: boolean; active?: boolean }) {
+  /** Desactiva el insumo y lo quita de las recetas de productos y adicionales, en una transacción. */
+  deactivate(id: string) {
+    return this.db.transaction().execute(async (tx) => {
+      const row = await tx.updateTable('insumo').set({ activo: false }).where('id', '=', id).returning('id').executeTakeFirst();
+      if (!row) return undefined;
+      const recipes = await tx.deleteFrom('receta_linea').where('insumo_id', '=', id).executeTakeFirst();
+      const options = await tx.deleteFrom('opcion_receta_linea').where('insumo_id', '=', id).executeTakeFirst();
+      return { recipeLinesRemoved: Number(recipes.numDeletedRows) + Number(options.numDeletedRows) };
+    });
+  }
+  updateIngredient(id: string, data: { name?: string; minStock?: number; perishable?: boolean }) {
     const values: Record<string, string | number | boolean> = {};
     if (data.name !== undefined) values.nombre = data.name;
     if (data.minStock !== undefined) values.stock_minimo = data.minStock;
     if (data.perishable !== undefined) values.perecible = data.perishable;
-    if (data.active !== undefined) values.activo = data.active;
     return this.db.updateTable('insumo').set(values).where('id', '=', id).returning('id').executeTakeFirst();
   }
   exists(id: string) { return this.db.selectFrom('insumo').select('id').where('id', '=', id).executeTakeFirst(); }

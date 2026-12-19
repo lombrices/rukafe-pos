@@ -54,7 +54,9 @@ export const cancelSale = (saleId: string) => post<{ id: string; state: 'anulada
 export const adjustStock = (body: AdjustmentRequest) => post<{ ok: true }>('/inventario/ajustes', body);
 export const createIngredient = (body: { name: string; unit: Unit; minStock: number; perishable: boolean }) =>
   post<{ id: string }>('/inventario/insumos', body);
-export const updateIngredient = (id: string, body: { name?: string; minStock?: number; perishable?: boolean; active?: boolean }) =>
+export const updateIngredient = (id: string, body: { name?: string; minStock?: number; perishable?: boolean }) =>
   patch<{ id: string }>(`/inventario/insumos/${id}`, body);
+/** Elimina = desactiva: conserva el historial y lo quita de las recetas. Solo el dueño. */
+export const deleteIngredient = (id: string) => remove<{ ok: true; recipeLinesRemoved: number }>(`/inventario/insumos/${id}`);
 export const registerPurchase = (body: { supplier?: string; note?: string;
   items: Array<{ ingredientId: string; quantity: number; unitCost: number; expires?: string }> }) => post<{ id: string }>('/compras', body);

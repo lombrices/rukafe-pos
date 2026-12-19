@@ -145,3 +145,19 @@ describe('minutesOpen', () => {
     expect(minutesOpen({ openedAt: iso }, now)).toBe(45);
   });
 });
+
+describe('ingredientUsage', () => {
+  it('lista productos y adicionales que usan el insumo, sin repetir ni contar promociones', async () => {
+    const { ingredientUsage, PROMO_CATEGORY_ID } = await import('../src/rules/catalog');
+    const s = createInitialState();
+    const promo = { ...s.products[0], id: 'promo-x', name: 'Promo X', categoryId: PROMO_CATEGORY_ID };
+    const optionGroups = [{ id: 'g', name: 'Extras', min: 0, max: 1,
+      options: [{ id: 'o', name: 'Extra choco', price: 500, recipe: [{ ingredientId: 'choco-dark', qty: 10 }] }] }];
+    const usage = ingredientUsage({ products: [...s.products, promo], optionGroups }, 'choco-dark');
+    expect(usage.products.length).toBeGreaterThan(0);
+    expect(new Set(usage.products).size).toBe(usage.products.length);
+    expect(usage.products).not.toContain('Promo X');
+    expect(usage.options).toEqual(['Extra choco']);
+    expect(ingredientUsage({ products: s.products, optionGroups: [] }, 'no-existe')).toEqual({ products: [], options: [] });
+  });
+});

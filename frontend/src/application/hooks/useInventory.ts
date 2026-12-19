@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { AdjustmentRequest } from '@rukafe/domain/api';
 import type { Unit } from '@rukafe/domain/types';
 import { stockHealth, type Purchase } from '@rukafe/domain/rules/inventory';
-import { adjustStock, createIngredient, getIngredients, registerPurchase, updateIngredient } from '../../infrastructure/api';
+import { adjustStock, createIngredient, deleteIngredient, getIngredients, registerPurchase, updateIngredient } from '../../infrastructure/api';
 import { errorText, useIsOwner, useRefresh, useScreenState } from '../session';
 
 export function useInventory() {
@@ -40,14 +40,14 @@ export function useInventory() {
     error, dismissError: () => setError(null),
     isOwner,
     items,
-    inactive: (query.data ?? []).filter((ing) => !ing.active),
     attention,
     ok,
     purchase: (p: Purchase) => write(() => registerPurchase({ items: [{ ingredientId: p.ingredientId, quantity: p.qty, unitCost: p.unitCost, expires: p.expires }] })),
     /** Merma (cantidad negativa) o ajuste de conteo (positiva), siempre con motivo. */
     adjust: (body: AdjustmentRequest) => write(() => adjustStock(body)),
     createIngredient: (body: { name: string; unit: Unit; minStock: number; perishable: boolean }) => write(() => createIngredient(body)),
-    updateIngredient: (id: string, body: { name?: string; minStock?: number; perishable?: boolean; active?: boolean }) => write(() => updateIngredient(id, body)),
+    updateIngredient: (id: string, body: { name?: string; minStock?: number; perishable?: boolean }) => write(() => updateIngredient(id, body)),
+    deleteIngredient: (id: string) => write(() => deleteIngredient(id)),
     today,
   };
 }

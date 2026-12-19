@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 import { Roles, type AuthenticatedRequest } from '../../common/auth.guard.js';
@@ -14,7 +14,6 @@ class UpdateIngredientDto {
   @IsOptional() @IsString() @IsNotEmpty() name?: string;
   @IsOptional() @IsNumber() @Min(0) minStock?: number;
   @IsOptional() @IsBoolean() perishable?: boolean;
-  @IsOptional() @IsBoolean() active?: boolean;
 }
 class MovementsQueryDto { @IsUUID() insumoId!: string; }
 class AdjustmentDto {
@@ -30,6 +29,8 @@ export class InventarioController {
   @Get('insumos') getAll() { return this.inventory.ingredients(); }
   @Roles('dueno') @Post('insumos') create(@Body() body: CreateIngredientDto) { return this.inventory.create(body); }
   @Roles('dueno') @Patch('insumos/:id') update(@Param('id') id: string, @Body() body: UpdateIngredientDto) { return this.inventory.update(id, body); }
+  /** Eliminar = desactivar: conserva lotes, movimientos y ventas; lo saca de las recetas. */
+  @Roles('dueno') @Delete('insumos/:id') remove(@Param('id', ParseUUIDPipe) id: string) { return this.inventory.deactivate(id); }
   @Post('ajustes') adjust(@Body() body: AdjustmentDto, @Req() request: AuthenticatedRequest) {
     return this.inventory.adjust(body.ingredientId, body.quantity, body.reason, request.user.id);
   }
