@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, History, PackageMinus, PackagePlus, Plus, Repeat, Search, Timer, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, ChevronDown, History, PackageMinus, PackagePlus, Plus, Repeat, Search, Timer, TriangleAlert } from 'lucide-react';
 import type { MovementType } from '@rukafe/domain/api';
 import type { Unit } from '@rukafe/domain/types';
 import { getMovements } from '../../infrastructure/api';
 import { useInventory } from '../../application/hooks/useInventory';
-import { addDays, fmtDay, parseYmd, ymd } from '@rukafe/domain/rules/dates';
-import { fmtQty } from '@rukafe/domain/rules/inventory';
+import { addDays, daysBetween, fmtDay, parseYmd, ymd } from '@rukafe/domain/rules/dates';
+import { EXPIRY_WARNING_DAYS, fmtQty } from '@rukafe/domain/rules/inventory';
 import { clp } from '@rukafe/domain/rules/pricing';
 import { cx, ErrorBanner, GhostButton, LoadState, PrimaryButton, ScreenHeader, Segmented, Sheet, Switch } from '../components/ui';
 
@@ -61,7 +61,7 @@ export function InventoryScreen() {
           <p className="rounded-2xl bg-moss-soft text-moss px-4 py-3 font-semibold">Nada urgente. Nada está bajo el mínimo y nada vence en los próximos días.</p>
         ) : (
           <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-            {inv.attention.map((it) => <UrgentCard key={it.id + (it.justChanged ? '-' + it.stock : '')} it={it} onBuy={setBuying} onDetail={onDetail} />)}
+            {inv.attention.map((it) => <UrgentCard key={it.id + (it.justChanged ? '-' + it.stock : '')} it={it} onBuy={setBuying} onDetail={onDetail} today={inv.today} />)}
           </div>
         )}
       </section>
@@ -77,7 +77,7 @@ export function InventoryScreen() {
         </div>
         <ul className="rounded-2xl bg-card border border-line/70 overflow-hidden divide-y divide-line">
           {okShown.length === 0 && <li className="p-4 text-muted text-sm">No hay insumos con ese nombre.</li>}
-          {okShown.map((it) => <OkRow key={it.id + (it.justChanged ? '-' + it.stock : '')} it={it} onBuy={setBuying} onDetail={onDetail} />)}
+          {okShown.map((it) => <OkRow key={it.id + (it.justChanged ? '-' + it.stock : '')} it={it} onBuy={setBuying} onDetail={onDetail} today={inv.today} />)}
         </ul>
         <p className="mt-2 text-[12px] text-muted">La barra compara lo que queda con la última compra (llena = recién comprado). La marca es el mínimo de alerta; en rojo, está bajo el mínimo.</p>
       </section>
@@ -112,7 +112,44 @@ function DetailButton({ it, onDetail }: { it: Item; onDetail?: (it: Item) => voi
   );
 }
 
-function UrgentCard({ it, onBuy, onDetail }: { it: Item; onBuy: (it: Item) => void; onDetail?: (it: Item) => void }) {
+type RowProps = { it: Item; today: string; onBuy: (it: Item) => void; onDetail?: (it: Item) => void };
+
+const shortDay = (d: Date) => d.toLocaleDateString('es-CL', { day: 'numeric', month: 'short' });
+
+/** Botón chico que abre los lotes con vencimiento del insumo. */
+function LotToggle({ it, open, onToggle }: { it: Item; open: boolean; onToggle: () => void }) {
+  if (it.lots.length === 0) return null;
+  return (
+    <button onClick={onToggle} aria-expanded={open} aria-controls={`lotes-${it.id}`}
+      className="inline-flex items-center gap-0.5 min-h-[28px] px-1.5 rounded-lg text-[12px] font-normal text-muted hover:text-forest hover:bg-sunk">
+      {it.lots.length === 1 ? '1 lote' : `${it.lots.length} lotes`}
+      <ChevronDown size={14} className={cx('transition-transform', open && 'rotate-180')} />
+    </button>
+  );
+}
+
+/** Lista chica de lotes en orden FIFO (el que vence antes, primero): fecha de compra, vencimiento y lo que queda. */
+function LotList({ it, today }: { it: Item; today: string }) {
+  return (
+    <ul id={`lotes-${it.id}`} className="col-span-full max-w-md rounded-xl bg-sunk/60 px-3 py-1 text-[13px] tnum divide-y divide-line/70">
+      {it.lots.map((lot, i) => {
+        const days = daysBetween(today, lot.expires);
+        return (
+          <li key={lot.id ?? i} className="grid grid-cols-[1fr_1fr_auto] gap-x-3 py-1">
+            <span className="text-muted">Compra {lot.receivedAt ? shortDay(new Date(lot.receivedAt)) : '—'}</span>
+            <span className={cx(days < 0 ? 'text-tomato font-semibold' : days <= EXPIRY_WARNING_DAYS ? 'text-honey font-semibold' : 'text-muted')}>
+              {days < 0 ? 'Venció' : 'Vence'} {shortDay(parseYmd(lot.expires))}
+            </span>
+            <span className="text-right font-semibold">{fmtQty(lot.qty, it.unit)}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function UrgentCard({ it, today, onBuy, onDetail }: RowProps) {
+  const [showLots, setShowLots] = useState(false);
   return (
     <article className={cx('rounded-2xl bg-card border-2 p-4 flex flex-col gap-3', it.low ? 'border-tomato/40' : 'border-honey/40', it.justChanged && 'flash')}>
       <div className="flex items-baseline justify-between gap-2">
@@ -126,6 +163,12 @@ function UrgentCard({ it, onBuy, onDetail }: { it: Item; onBuy: (it: Item) => vo
           </li>
         ))}
       </ul>
+      {it.lots.length > 0 && (
+        <div className="-mt-1 space-y-1">
+          <LotToggle it={it} open={showLots} onToggle={() => setShowLots((v) => !v)} />
+          {showLots && <LotList it={it} today={today} />}
+        </div>
+      )}
       <div>
         <div className="mb-1 text-sm text-muted tnum">Mínimo de alerta: {fmtQty(it.minStock, it.unit)}</div>
         <StockBar it={it} />
@@ -139,12 +182,16 @@ function UrgentCard({ it, onBuy, onDetail }: { it: Item; onBuy: (it: Item) => vo
   );
 }
 
-function OkRow({ it, onBuy, onDetail }: { it: Item; onBuy: (it: Item) => void; onDetail?: (it: Item) => void }) {
+function OkRow({ it, today, onBuy, onDetail }: RowProps) {
+  const [showLots, setShowLots] = useState(false);
   return (
     <li className={cx('group px-4 py-2.5 grid grid-cols-[minmax(0,1fr)_auto_44px] sm:grid-cols-[minmax(0,1.4fr)_90px_minmax(0,1fr)_44px] items-center gap-x-3 gap-y-1', it.justChanged && 'flash')}>
-      {onDetail ? (
-        <button onClick={() => onDetail(it)} className="text-left font-semibold leading-tight hover:underline" title="Editar y ver movimientos">{it.name}</button>
-      ) : <span className="font-semibold leading-tight">{it.name}</span>}
+      <span className="flex flex-wrap items-center gap-x-1 min-w-0">
+        {onDetail ? (
+          <button onClick={() => onDetail(it)} className="text-left font-semibold leading-tight hover:underline" title="Editar y ver movimientos">{it.name}</button>
+        ) : <span className="font-semibold leading-tight">{it.name}</span>}
+        <LotToggle it={it} open={showLots} onToggle={() => setShowLots((v) => !v)} />
+      </span>
       <span className="text-sm tnum text-right">{fmtQty(it.stock, it.unit)}</span>
       <span className="col-span-2 sm:col-span-1 row-start-2 sm:row-start-auto flex items-center gap-2 text-[13px] text-muted tnum">
         <span className="w-28 shrink-0"><StockBar it={it} /></span>
@@ -154,6 +201,7 @@ function OkRow({ it, onBuy, onDetail }: { it: Item; onBuy: (it: Item) => void; o
         className="row-start-1 col-start-3 sm:col-start-4 h-11 w-11 grid place-items-center rounded-xl text-muted hover:bg-sunk hover:text-forest sm:opacity-40 sm:group-hover:opacity-100 focus-visible:opacity-100">
         <PackagePlus size={18} />
       </button>
+      {showLots && <LotList it={it} today={today} />}
     </li>
   );
 }
