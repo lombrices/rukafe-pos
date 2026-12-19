@@ -127,12 +127,17 @@ export interface CartItem {
  * Comanda abierta: una mesa o un pedido para llevar que se va completando
  * hasta que el cliente paga. Puede haber varias abiertas a la vez.
  */
+/** Personas sentadas en una mesa, registradas al abrirla para estadísticas. */
+export interface Guests { adults: number; children: number }
+
 export interface OpenOrder {
   id: string;
   /** Mesa (1, 2, …) o null si es para llevar. */
   table: number | null;
   /** Nombre del cliente para pedidos para llevar. */
   name?: string;
+  /** Adultos y niños en la mesa al abrirla (no aplica para llevar). */
+  guests?: Guests;
   mode: Mode;
   items: CartItem[];
   openedAt: string; // ISO local

@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApiOrder, CatalogResponse, Payment } from '@rukafe/domain/api';
-import type { Ingredient, Mode, PaymentMethod, Product } from '@rukafe/domain/types';
+import type { Guests, Ingredient, Mode, PaymentMethod, Product } from '@rukafe/domain/types';
 import { maxUnits, requirementsFor } from '@rukafe/domain/rules/inventory';
 import { cartSubtotal, findPresentation, itemKey, itemUnitPrice, presentationsFor, priceFor } from '@rukafe/domain/rules/pricing';
 import { orderLabel } from '@rukafe/domain/rules/orders';
@@ -121,12 +121,15 @@ export function usePOS() {
     if (active && active.id !== keep && active.items.length === 0) remove(`/comandas/${active.id}`).then(refresh, fail);
   };
 
-  const open = (table: number | null, name?: string) => {
+  /** Abre la comanda de una mesa (con adultos y niños) o un pedido para llevar (con nombre). */
+  const open = (table: number | null, opts: { name?: string; guests?: Guests } = {}) => {
     const existing = table != null ? orders.find((o) => o.table === table) : undefined;
     if (existing) return setActiveOrderId(existing.id);
     dropIfEmpty();
     setCategory(first);
-    post<{ id: string }>('/comandas', { table, name: table == null ? name || 'Para llevar' : undefined })
+    post<{ id: string }>('/comandas', table == null
+      ? { table, name: opts.name || 'Para llevar' }
+      : { table, ...opts.guests })
       .then(async ({ id }) => { await refresh(); setActiveOrderId(id); }, fail);
   };
 

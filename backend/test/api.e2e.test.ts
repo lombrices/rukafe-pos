@@ -63,12 +63,18 @@ test('mesa ocupada responde 409 y cobrar una comanda vacía 422', integration, a
   const tables = (await request(server).get('/api/v1/mesas').set('Cookie', owner).expect(200)).body as Array<{ numero: number; comandaId: string | null }>;
   const free = tables.find((table) => !table.comandaId);
   assert.ok(free);
-  const opened = await request(server).post('/api/v1/comandas').set('Cookie', barista).send({ table: free.numero }).expect(201);
-  await request(server).post('/api/v1/comandas').set('Cookie', barista).send({ table: free.numero }).expect(409);
+  await request(server).post('/api/v1/comandas').set('Cookie', barista).send({ table: free.numero }).expect(400);
+  await request(server).post('/api/v1/comandas').set('Cookie', barista).send({ table: free.numero, adults: 0, children: 2 }).expect(400);
+  await request(server).post('/api/v1/comandas').set('Cookie', barista).send({ table: free.numero, adults: 2 }).expect(400);
+  await request(server).post('/api/v1/comandas').set('Cookie', barista).send({ name: 'Ana', adults: 2, children: 0 }).expect(400);
+  const opened = await request(server).post('/api/v1/comandas').set('Cookie', barista)
+    .send({ table: free.numero, adults: 2, children: 1 }).expect(201);
+  await request(server).post('/api/v1/comandas').set('Cookie', barista).send({ table: free.numero, adults: 1, children: 0 }).expect(409);
   await request(server).post(`/api/v1/comandas/${opened.body.id}/cobrar`).set('Cookie', barista)
     .set('Idempotency-Key', crypto.randomUUID()).send({ tip: 0, payments: [{ medio: 'efectivo', monto: 1000 }] }).expect(422);
-  const open = (await request(server).get('/api/v1/comandas?estado=abierta').set('Cookie', barista).expect(200)).body as Array<{ id: string; table: number }>;
+  const open = (await request(server).get('/api/v1/comandas?estado=abierta').set('Cookie', barista).expect(200)).body as Array<{ id: string; table: number; guests?: { adults: number; children: number } }>;
   assert.equal(open.find((order) => order.id === opened.body.id)?.table, free.numero);
+  assert.deepEqual(open.find((order) => order.id === opened.body.id)?.guests, { adults: 2, children: 1 });
   await request(server).delete(`/api/v1/comandas/${opened.body.id}`).set('Cookie', barista).expect(200);
   const cancelled = (await request(server).get('/api/v1/comandas?estado=anulada').set('Cookie', owner).expect(200)).body as Array<{ id: string }>;
   assert.ok(cancelled.some((order) => order.id === opened.body.id));
