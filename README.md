@@ -17,6 +17,7 @@ export DATABASE_URL=postgres://rukafe:rukafe_local@localhost:5432/rukafe
 export SESSION_SECRET="una-clave-aleatoria-de-al-menos-32-caracteres"
 npm run db:apply
 npm run db:seed-demo # Solo en una base vacía, para pruebas
+npm run db:seed-carta # Carta real del café en una base nueva de producción (sin insumos ni recetas); --prueba la carga y la deshace
 npm run db:owner -- "Nombre Dueña" duena@rukafe.cl
 ```
 

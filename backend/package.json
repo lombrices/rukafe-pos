@@ -16,7 +16,8 @@
     "test": "npm run build && node --import tsx --test test/*.test.ts",
     "lint": "eslint src scripts test --ext .ts",
     "db:check": "node --env-file-if-exists=.env --import tsx scripts/check-database.ts",
-    "db:seed-demo": "node --env-file-if-exists=.env --import tsx scripts/seed-demo.ts"
+    "db:seed-demo": "node --env-file-if-exists=.env --import tsx scripts/seed-demo.ts",
+    "db:seed-carta": "node --env-file-if-exists=.env --import tsx scripts/seed-carta.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.7.3",
