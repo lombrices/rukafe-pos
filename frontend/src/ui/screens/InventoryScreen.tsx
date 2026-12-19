@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, History, PackageMinus, PackagePlus, Plus, Repeat, Search, Timer, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, History, PackageMinus, PackagePlus, Pencil, Plus, Repeat, Search, Timer, Trash2, TriangleAlert } from 'lucide-react';
 import type { MovementType } from '@rukafe/domain/api';
 import type { Unit } from '@rukafe/domain/types';
-import { getMovements } from '../../infrastructure/api';
+import { getCatalog, getMovements } from '../../infrastructure/api';
 import { useInventory } from '../../application/hooks/useInventory';
 import { addDays, fmtDay, parseYmd, ymd } from '@rukafe/domain/rules/dates';
+import { ingredientUsage } from '@rukafe/domain/rules/catalog';
 import { fmtQty } from '@rukafe/domain/rules/inventory';
 import { clp } from '@rukafe/domain/rules/pricing';
 import { cx, ErrorBanner, GhostButton, LoadState, PrimaryButton, ScreenHeader, Segmented, Sheet, Switch } from '../components/ui';
@@ -86,7 +87,7 @@ export function InventoryScreen() {
       <PurchaseSheet item={buying} today={inv.today} onClose={() => setBuying(null)} onSave={inv.purchase} />
       {adjusting && <AdjustSheet items={inv.items} onClose={() => setAdjusting(false)} onSave={inv.adjust} />}
       {creating && <IngredientSheet onClose={() => setCreating(false)} onCreate={inv.createIngredient} />}
-      {detail && <IngredientSheet item={detail} onClose={() => setDetail(null)} onUpdate={inv.updateIngredient} />}
+      {detail && <IngredientSheet item={detail} onClose={() => setDetail(null)} onUpdate={inv.updateIngredient} onDelete={inv.deleteIngredient} />}
     </div>
   );
 }
@@ -102,12 +103,13 @@ function StockBar({ it }: { it: Item }) {
   );
 }
 
-function DetailButton({ it, onDetail }: { it: Item; onDetail?: (it: Item) => void }) {
+/** Solo el dueño: abre la ficha para editar nombre, mínimo y perecible, ver movimientos o eliminarlo. */
+function EditButton({ it, onDetail }: { it: Item; onDetail?: (it: Item) => void }) {
   if (!onDetail) return null;
   return (
-    <button onClick={() => onDetail(it)} aria-label={`Editar y ver movimientos de ${it.name}`} title="Editar y ver movimientos"
-      className="h-11 w-11 grid place-items-center rounded-xl text-muted hover:bg-sunk hover:text-forest">
-      <History size={18} />
+    <button onClick={() => onDetail(it)} aria-label={`Editar ${it.name}`}
+      className="min-h-[44px] px-3 flex items-center gap-1.5 rounded-xl text-sm font-semibold text-muted hover:bg-sunk hover:text-forest whitespace-nowrap">
+      <Pencil size={16} className="shrink-0" /> Editar insumo
     </button>
   );
 }
@@ -117,7 +119,7 @@ function UrgentCard({ it, onBuy, onDetail }: { it: Item; onBuy: (it: Item) => vo
     <article className={cx('rounded-2xl bg-card border-2 p-4 flex flex-col gap-3', it.low ? 'border-tomato/40' : 'border-honey/40', it.justChanged && 'flash')}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-lg font-bold leading-tight">{it.name}</h3>
-        <span className="flex items-center gap-1 text-sm text-muted tnum shrink-0">{fmtQty(it.stock, it.unit)}<DetailButton it={it} onDetail={onDetail} /></span>
+        <span className="flex items-center gap-1 text-sm text-muted tnum shrink-0">{fmtQty(it.stock, it.unit)}<EditButton it={it} onDetail={onDetail} /></span>
       </div>
       <ul className="space-y-1">
         {problems(it).map((p) => (
@@ -141,19 +143,22 @@ function UrgentCard({ it, onBuy, onDetail }: { it: Item; onBuy: (it: Item) => vo
 
 function OkRow({ it, onBuy, onDetail }: { it: Item; onBuy: (it: Item) => void; onDetail?: (it: Item) => void }) {
   return (
-    <li className={cx('group px-4 py-2.5 grid grid-cols-[minmax(0,1fr)_auto_44px] sm:grid-cols-[minmax(0,1.4fr)_90px_minmax(0,1fr)_44px] items-center gap-x-3 gap-y-1', it.justChanged && 'flash')}>
+    <li className={cx('px-4 py-2.5 grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.4fr)_90px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1', it.justChanged && 'flash')}>
       {onDetail ? (
-        <button onClick={() => onDetail(it)} className="text-left font-semibold leading-tight hover:underline" title="Editar y ver movimientos">{it.name}</button>
+        <button onClick={() => onDetail(it)} className="text-left font-semibold leading-tight hover:underline" title="Editar">{it.name}</button>
       ) : <span className="font-semibold leading-tight">{it.name}</span>}
       <span className="text-sm tnum text-right">{fmtQty(it.stock, it.unit)}</span>
       <span className="col-span-2 sm:col-span-1 row-start-2 sm:row-start-auto flex items-center gap-2 text-[13px] text-muted tnum">
         <span className="w-28 shrink-0"><StockBar it={it} /></span>
         mín. {fmtQty(it.minStock, it.unit)}
       </span>
-      <button onClick={() => onBuy(it)} aria-label={`Registrar compra de ${it.name}`} title="Registrar compra"
-        className="row-start-1 col-start-3 sm:col-start-4 h-11 w-11 grid place-items-center rounded-xl text-muted hover:bg-sunk hover:text-forest sm:opacity-40 sm:group-hover:opacity-100 focus-visible:opacity-100">
-        <PackagePlus size={18} />
-      </button>
+      <span className="col-span-2 sm:col-span-1 flex items-center justify-end -mr-3 sm:mr-0">
+        <EditButton it={it} onDetail={onDetail} />
+        <button onClick={() => onBuy(it)} aria-label={`Generar compra de ${it.name}`}
+          className="min-h-[44px] px-3 flex items-center gap-1.5 rounded-xl text-sm font-semibold text-forest hover:bg-sunk whitespace-nowrap">
+          <PackagePlus size={18} className="shrink-0" /> Generar compra
+        </button>
+      </span>
     </li>
   );
 }
@@ -311,32 +316,49 @@ function AdjustSheet({ items, onClose, onSave }: {
   );
 }
 
-/** Crear un insumo nuevo o, para uno existente, editar su mínimo y ver sus movimientos. */
-function IngredientSheet({ item, onClose, onCreate, onUpdate }: {
+/** Crear un insumo nuevo o, para uno existente, editar nombre, mínimo y perecible, ver sus movimientos o eliminarlo. */
+function IngredientSheet({ item, onClose, onCreate, onUpdate, onDelete }: {
   item?: Item;
   onClose: () => void;
   onCreate?: ReturnType<typeof useInventory>['createIngredient'];
   onUpdate?: ReturnType<typeof useInventory>['updateIngredient'];
+  onDelete?: ReturnType<typeof useInventory>['deleteIngredient'];
 }) {
   const [name, setName] = useState(item?.name ?? '');
   const [unit, setUnit] = useState<Unit>(item?.unit ?? 'g');
   const [minStock, setMinStock] = useState(String(item?.minStock ?? ''));
   const [perishable, setPerishable] = useState(item?.perishable ?? false);
-  const [active, setActive] = useState(true);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const valid = name.trim().length > 0 && Number(minStock) >= 0 && minStock !== '';
   const save = async () => {
     const body = { name: name.trim(), minStock: Number(minStock), perishable };
-    const ok = item ? await onUpdate?.(item.id, { ...body, active }) : await onCreate?.({ ...body, unit });
+    const ok = item ? await onUpdate?.(item.id, body) : await onCreate?.({ ...body, unit });
     if (ok) onClose();
   };
+  if (item && onDelete && confirmDelete) {
+    return <DeleteIngredientSheet item={item} onCancel={() => setConfirmDelete(false)}
+      onConfirm={async () => { if (await onDelete(item.id)) onClose(); }} />;
+  }
   return (
-    <Sheet open onClose={onClose} title={item ? item.name : 'Nuevo insumo'}
-      footer={<PrimaryButton className="w-full" disabled={!valid} onClick={save}>{item ? 'Guardar cambios' : 'Crear insumo'}</PrimaryButton>}>
+    <Sheet open onClose={onClose} title={item ? `Editar ${item.name}` : 'Nuevo insumo'}
+      footer={
+        <div className="flex gap-2">
+          {item && onDelete && (
+            <button onClick={() => setConfirmDelete(true)} className="h-[52px] shrink-0 px-4 flex items-center gap-2 rounded-2xl border border-line text-tomato font-semibold hover:bg-tomato-soft">
+              <Trash2 size={20} /> Eliminar insumo
+            </button>
+          )}
+          <PrimaryButton className="flex-1" disabled={!valid} onClick={save}>{item ? 'Guardar cambios' : 'Crear insumo'}</PrimaryButton>
+        </div>
+      }>
       <div className="space-y-4">
         <label className="block">
           <span className="text-sm font-semibold">Nombre</span>
           <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
         </label>
+        {item && (
+          <p className="text-sm text-muted">Se mide en {item.unit === 'u' ? 'unidades' : item.unit === 'g' ? 'gramos' : 'mililitros'}. La unidad no se cambia porque las compras y recetas ya están en ella.</p>
+        )}
         {!item && (
           <div>
             <span className="text-sm font-semibold">Unidad</span>
@@ -352,13 +374,39 @@ function IngredientSheet({ item, onClose, onCreate, onUpdate }: {
           <span className="text-sm font-semibold">Perecible (pide vencimiento al comprar)</span>
           <Switch id="insumo-perecible" label="Perecible" checked={perishable} onChange={setPerishable} />
         </div>
-        {item && (
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-sm font-semibold">Sigue en uso (apagado, deja de aparecer en Inventario)</span>
-            <Switch id="insumo-activo" label="Activo" checked={active} onChange={setActive} />
+        {item && <Movements item={item} />}
+      </div>
+    </Sheet>
+  );
+}
+
+/** Confirmación antes de eliminar: avisa qué recetas lo usan y cuánto stock queda. */
+function DeleteIngredientSheet({ item, onCancel, onConfirm }: { item: Item; onCancel: () => void; onConfirm: () => void }) {
+  const catalog = useQuery({ queryKey: ['carta'], queryFn: getCatalog });
+  const usage = catalog.data ? ingredientUsage(catalog.data, item.id) : null;
+  const used = usage ? [...usage.products, ...usage.options.map((o) => `${o} (adicional)`)] : [];
+  return (
+    <Sheet open onClose={onCancel} title={`¿Eliminar ${item.name}?`}
+      footer={
+        <div className="flex gap-2">
+          <GhostButton className="flex-1 min-h-[52px]" onClick={onCancel}>Cancelar</GhostButton>
+          <button disabled={!usage} onClick={onConfirm}
+            className="flex-1 min-h-[52px] rounded-2xl bg-tomato text-white font-bold hover:bg-tomato-600 disabled:opacity-50">Eliminar</button>
+        </div>
+      }
+    >
+      <div className="space-y-3">
+        <p>Deja de aparecer en Inventario, en las compras y en las recetas. Las compras, movimientos y ventas pasadas no cambian.</p>
+        {item.stock > 0 && <p className="text-muted">Todavía quedan {fmtQty(item.stock, item.unit)}; ya no se van a contar.</p>}
+        {catalog.isPending && <p className="text-sm text-muted">Revisando las recetas…</p>}
+        {catalog.error && <p className="text-sm text-tomato">No se pudieron revisar las recetas. Cierra e inténtalo de nuevo.</p>}
+        {used.length > 0 && (
+          <div className="rounded-xl bg-tomato-soft text-tomato p-3">
+            <p className="font-semibold">Está en la receta de {used.length === 1 ? 'este producto' : `estos ${used.length} productos`} y se quitará de {used.length === 1 ? 'ella' : 'ellas'}:</p>
+            <ul className="mt-1 list-disc pl-5 text-sm">{used.map((name) => <li key={name}>{name}</li>)}</ul>
           </div>
         )}
-        {item && <Movements item={item} />}
+        {usage && used.length === 0 && <p className="text-sm text-muted">No está en ninguna receta.</p>}
       </div>
     </Sheet>
   );

@@ -1,6 +1,6 @@
 // Reglas de la carta: identificadores, validación de precios y promociones.
 
-import type { Mode, Presentation, Product, PromoDeal, Recipe, RecipeLine } from '../types';
+import type { Mode, OptionGroup, Presentation, Product, PromoDeal, Recipe, RecipeLine } from '../types';
 import { parseYmd, weekdayMon0, WEEKDAYS_SHORT } from './dates';
 import { findPresentation, itemName } from './pricing';
 
@@ -116,4 +116,20 @@ export const promoPresentation = (price?: number): Presentation => ({
 export const suggestedCup = (presentationName: string): CupId => {
   const n = presentationName.toLowerCase();
   return n.includes('chico') ? 'vaso-chico' : n.includes('grande') ? 'vaso-grande' : 'vaso-mediano';
+};
+
+/**
+ * Qué recetas usan un insumo: nombres de productos (cualquier tamaño o modalidad) y de
+ * adicionales. Sirve para avisar antes de eliminar el insumo.
+ */
+export const ingredientUsage = (
+  catalog: { products: Product[]; optionGroups: OptionGroup[] },
+  ingredientId: string,
+): { products: string[]; options: string[] } => {
+  const uses = (lines?: RecipeLine[]) => !!lines?.some((l) => l.ingredientId === ingredientId);
+  const products = catalog.products
+    .filter((p) => !isPromo(p) && p.presentations.some((pr) => uses(pr.recipe.servir) || uses(pr.recipe.llevar)))
+    .map((p) => p.name);
+  const options = catalog.optionGroups.flatMap((g) => g.options.filter((o) => uses(o.recipe)).map((o) => o.name));
+  return { products: [...new Set(products)], options: [...new Set(options)] };
 };

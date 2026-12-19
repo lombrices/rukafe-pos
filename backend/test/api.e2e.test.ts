@@ -83,6 +83,8 @@ test('el dueño lista grupos, promociones, movimientos y métricas por línea', 
   const ingredients = await request(server).get('/api/v1/inventario/insumos').set('Cookie', owner).expect(200);
   await request(server).get(`/api/v1/inventario/movimientos?insumoId=${ingredients.body[0].id}`).set('Cookie', owner).expect(200);
   await request(server).get(`/api/v1/inventario/movimientos?insumoId=${ingredients.body[0].id}`).set('Cookie', barista).expect(403);
+  await request(server).delete(`/api/v1/inventario/insumos/${ingredients.body[0].id}`).set('Cookie', barista).expect(403);
+  await request(server).delete('/api/v1/inventario/insumos/no-es-uuid').set('Cookie', owner).expect(400);
   const metrics = await request(server).get('/api/v1/dashboard/productos').set('Cookie', owner).expect(200);
   assert.ok(Array.isArray(metrics.body.products) && Array.isArray(metrics.body.lines));
 });
