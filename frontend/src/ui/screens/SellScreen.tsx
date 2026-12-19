@@ -2,16 +2,17 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, Banknote, Boxes, Cake, CakeSlice, Check, Clock, Coffee, CreditCard, CupSoda, IceCreamCone,
   LayoutDashboard, LayoutGrid, Leaf, Percent, Minus, PackageCheck, PanelLeftClose, PanelLeftOpen, Pizza, Plus, Receipt,
-  ShoppingBag, Smartphone, Sparkles, TriangleAlert, Utensils, X,
+  ShoppingBag, Smartphone, Sparkles, Trash2, TriangleAlert, Users, Utensils, X,
 } from 'lucide-react';
-import type { OpenOrder, PaymentMethod, Product } from '@rukafe/domain/types';
+import type { DocumentType, Guests, OpenOrder, PaymentMethod, Product } from '@rukafe/domain/types';
 import { usePOS } from '../../application/hooks/usePOS';
+import { useTables } from '../../application/hooks/useTables';
 import { clp, findOptions, findPresentation, itemKey, itemName } from '@rukafe/domain/rules/pricing';
 import { fmtQty } from '@rukafe/domain/rules/inventory';
 import { PROMO_CATEGORY_ID, promoContents, slug } from '@rukafe/domain/rules/catalog';
 import { minutesOpen, orderUnits } from '@rukafe/domain/rules/orders';
 import { TIP_PRESETS } from '@rukafe/domain/rules/tips';
-import { cx, GhostButton, PrimaryButton, Sheet, LoadState } from '../components/ui';
+import { cx, ErrorBanner, GhostButton, PrimaryButton, Sheet, LoadState } from '../components/ui';
 
 /** Ícono por categoría de la carta base; las categorías nuevas usan uno genérico. */
 const CAT_ICON: Record<string, typeof Coffee> = {
@@ -24,6 +25,11 @@ const PAY: { value: PaymentMethod; label: string; icon: typeof Coffee }[] = [
   { value: 'tarjeta', label: 'Tarjeta', icon: CreditCard },
   { value: 'efectivo', label: 'Efectivo', icon: Banknote },
   { value: 'transferencia', label: 'Transferencia', icon: Smartphone },
+];
+
+const DOCUMENTS: { value: DocumentType; label: string }[] = [
+  { value: 'boleta', label: 'Boleta' },
+  { value: 'factura', label: 'Factura' },
 ];
 
 type POS = ReturnType<typeof usePOS> & { leaving?: string[]; flashed?: Record<string, number> };
@@ -64,8 +70,13 @@ const since = (o: OpenOrder) => {
 export function SellScreen({ go }: { go: (s: 'inventario' | 'dashboard') => void }) {
   const pos = usePOS();
   const [confirm, setConfirm] = useState<number | null>(null);
-  /** Una mesa con comanda se abre directo; una libre pide confirmación. */
-  const tapTable = (n: number) => (pos.tables.find((t) => t.n === n)?.order ? pos.open(n) : setConfirm(n));
+  const [guests, setGuests] = useState<Guests>(NEW_TABLE_GUESTS);
+  /** Una mesa con comanda se abre directo; una libre pide confirmación con adultos y niños. */
+  const tapTable = (n: number) => {
+    if (pos.tables.find((t) => t.n === n)?.order) return pos.open(n);
+    setGuests(NEW_TABLE_GUESTS);
+    setConfirm(n);
+  };
   if (pos.loading || pos.loadError) return <LoadState loading={pos.loading} error={pos.loadError} />;
   return (
     <>
@@ -77,18 +88,49 @@ export function SellScreen({ go }: { go: (s: 'inventario' | 'dashboard') => void
         footer={
           <div className="grid grid-cols-2 gap-2">
             <GhostButton className="min-h-[52px]" onClick={() => setConfirm(null)}>Cancelar</GhostButton>
-            <PrimaryButton onClick={() => { if (confirm != null) pos.open(confirm); setConfirm(null); }}>
+            <PrimaryButton onClick={() => { if (confirm != null) pos.open(confirm, { guests }); setConfirm(null); }}>
               <Check size={20} /> Abrir mesa
             </PrimaryButton>
           </div>
         }
       >
-        <p className="pb-2 text-muted">Se abrirá una comanda nueva. Queda abierta hasta que el cliente pague.</p>
+        <p className="pb-4 text-muted">Se abrirá una comanda nueva. Queda abierta hasta que el cliente pague.</p>
+        <div className="divide-y divide-line">
+          <Counter label="Adultos" value={guests.adults} min={1} onChange={(adults) => setGuests((g) => ({ ...g, adults }))} />
+          <Counter label="Niños" value={guests.children} min={0} onChange={(children) => setGuests((g) => ({ ...g, children }))} />
+        </div>
       </Sheet>
       <ResultSheet pos={pos} go={go} />
     </>
   );
 }
+
+const MAX_GUESTS = 99;
+/** Valores al abrir una mesa libre; la API exige al menos un adulto. */
+const NEW_TABLE_GUESTS: Guests = { adults: 1, children: 0 };
+
+/** Contador numérico con − y + (adultos, niños). */
+function Counter({ label, value, min, onChange }: { label: string; value: number; min: number; onChange: (n: number) => void }) {
+  const set = (n: number) => onChange(Math.min(MAX_GUESTS, Math.max(min, n)));
+  return (
+    <div className="flex items-center justify-between gap-3 py-3">
+      <span className="text-lg font-semibold">{label}</span>
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={() => set(value - 1)} disabled={value <= min} className="h-12 w-12 grid place-items-center rounded-xl border border-line hover:bg-sunk disabled:opacity-40" aria-label={`${label}: uno menos`}>
+          <Minus size={20} />
+        </button>
+        <span className="w-10 text-center text-2xl font-bold tnum" aria-live="polite" aria-label={`${value} ${label.toLowerCase()}`}>{value}</span>
+        <button type="button" onClick={() => set(value + 1)} disabled={value >= MAX_GUESTS} className="h-12 w-12 grid place-items-center rounded-xl border border-line hover:bg-sunk disabled:opacity-40" aria-label={`${label}: uno más`}>
+          <Plus size={20} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** "2 adultos · 1 niño" para la mesa abierta. */
+const guestsLabel = ({ adults, children }: Guests) =>
+  [`${adults} ${adults === 1 ? 'adulto' : 'adultos'}`, children > 0 && `${children} ${children === 1 ? 'niño' : 'niños'}`].filter(Boolean).join(' · ');
 
 // ——— Vista de mesas ———
 
@@ -97,6 +139,9 @@ function TablesView({ pos, tapTable }: { pos: POS; tapTable: (n: number) => void
   const openCount = pos.orders.length;
   const openTotal = pos.orders.reduce((s, o) => s + pos.totalOf(o.id), 0);
   const free = pos.tables.filter((t) => !t.order).length;
+  const tables = useTables();
+  const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState<{ id: string; n: number } | null>(null);
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8 pt-5 pb-28 sm:pb-8">
       <header className="flex flex-wrap items-end justify-between gap-4 mb-5">
@@ -108,13 +153,23 @@ function TablesView({ pos, tapTable }: { pos: POS; tapTable: (n: number) => void
         </dl>
       </header>
 
+      {tables.canEdit && (
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-lg font-bold">Mesas</h2>
+          <button onClick={() => { setEditing(!editing); tables.clearError(); }}
+            className="min-h-[40px] px-3 rounded-xl text-sm font-semibold border border-line hover:bg-sunk">
+            {editing ? 'Listo' : 'Editar mesas'}
+          </button>
+        </div>
+      )}
+      <ErrorBanner message={tables.error} onClose={tables.clearError} />
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
-        {pos.tables.map(({ n, order }) => (
+        {pos.tables.map(({ id, n, order }) => (
+          <div key={n} className="relative">
           <button
-            key={n}
             onClick={() => tapTable(n)}
             className={cx(
-              'text-left rounded-2xl border-2 p-4 min-h-[128px] flex flex-col justify-between transition active:scale-[.98]',
+              'w-full text-left rounded-2xl border-2 p-4 min-h-[128px] flex flex-col justify-between transition active:scale-[.98]',
               order ? 'bg-tomato-soft border-tomato/40 hover:border-tomato' : 'bg-moss-soft border-moss/30 hover:border-moss',
             )}
           >
@@ -126,6 +181,7 @@ function TablesView({ pos, tapTable }: { pos: POS; tapTable: (n: number) => void
               <div>
                 <div className="text-xl font-bold tnum">{clp(pos.totalOf(order.id))}</div>
                 <div className="text-[13px] text-muted flex items-center gap-1 tnum">
+                  {order.guests && <><Users size={13} /> {order.guests.adults + order.guests.children} · </>}
                   {orderUnits(order)} prod. · <Clock size={13} /> {since(order)}
                 </div>
               </div>
@@ -133,13 +189,42 @@ function TablesView({ pos, tapTable }: { pos: POS; tapTable: (n: number) => void
               <div className="text-moss flex items-center gap-1.5 font-semibold"><Plus size={16} /> Libre</div>
             )}
           </button>
+          {editing && !order && (
+            <button onClick={() => setRemoving({ id, n })} aria-label={`Quitar mesa ${n}`} title="Quitar mesa"
+              className="absolute bottom-3 right-3 h-10 w-10 grid place-items-center rounded-xl bg-card border border-line text-tomato hover:bg-tomato-soft">
+              <Trash2 size={18} />
+            </button>
+          )}
+          </div>
         ))}
+        {tables.canEdit && editing && (
+          <button onClick={() => void tables.add()} disabled={tables.busy}
+            className="rounded-2xl border-2 border-dashed border-line bg-card min-h-[128px] flex flex-col items-center justify-center gap-1 font-semibold text-muted hover:border-moss hover:text-moss disabled:opacity-50">
+            <Plus size={22} /> Agregar mesa
+          </button>
+        )}
       </div>
+      {editing && <p className="mt-2 text-[13px] text-muted">Solo se pueden quitar mesas libres. Las ventas pasadas de una mesa quitada se conservan.</p>}
+      <Sheet
+        open={removing != null}
+        onClose={() => setRemoving(null)}
+        title={`¿Quitar la mesa ${removing?.n ?? ''}?`}
+        footer={
+          <div className="grid grid-cols-2 gap-2">
+            <GhostButton className="min-h-[52px]" onClick={() => setRemoving(null)}>Cancelar</GhostButton>
+            <PrimaryButton disabled={tables.busy} onClick={async () => { if (removing) await tables.remove(removing.id); setRemoving(null); }}>
+              <Trash2 size={20} /> Quitar mesa
+            </PrimaryButton>
+          </div>
+        }
+      >
+        <p className="pb-2 text-muted">Deja de aparecer en Vender. Si agregas una mesa después, vuelve con el mismo número.</p>
+      </Sheet>
 
       <h2 className="text-lg font-bold mt-8 mb-3">Para llevar</h2>
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
         <form
-          onSubmit={(e) => { e.preventDefault(); pos.open(null, name.trim() || undefined); setName(''); }}
+          onSubmit={(e) => { e.preventDefault(); pos.open(null, { name: name.trim() || undefined }); setName(''); }}
           className="rounded-2xl border-2 border-dashed border-line bg-card p-3 flex flex-col gap-2 min-h-[128px]"
         >
           <input
@@ -470,7 +555,10 @@ function OrderView({ pos: base, tapTable }: { pos: POS; tapTable: (n: number) =>
             )}
             <div>
               <h1 className="text-[26px] sm:text-[30px] leading-[1.1] font-extrabold tracking-tight">{pos.label(o)}</h1>
-              <div className="text-[13px] text-muted flex items-center gap-1 tnum"><Clock size={13} /> {since(o) === 'recién abierta' ? 'Recién abierta' : `Abierta ${since(o)}`}</div>
+              <div className="text-[13px] text-muted flex items-center gap-1 tnum">
+                {o.guests && <><Users size={13} /> {guestsLabel(o.guests)} · </>}
+                <Clock size={13} /> {since(o) === 'recién abierta' ? 'Recién abierta' : `Abierta ${since(o)}`}
+              </div>
             </div>
           </div>
           {/* Mesa = precios para servir; pedido para llevar = precios para llevar. */}
@@ -552,7 +640,7 @@ function DarkChoice({ active, children, onClick }: { active: boolean; children: 
   );
 }
 
-/** Panel oscuro de la comanda: desglose, propina, medio de pago y cobro. */
+/** Panel oscuro de la comanda: desglose, propina, medio de pago, documento y cobro. */
 function OrderPanel({ pos, embedded, onDone }: { pos: POS; embedded?: boolean; onDone?: () => void }) {
   const o = pos.active!;
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -661,6 +749,14 @@ function OrderPanel({ pos, embedded, onDone }: { pos: POS; embedded?: boolean; o
             </div>
           )}
         </div>
+        <div>
+          <div className="text-[13px] font-semibold text-forest-300 mb-2">Documento</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {DOCUMENTS.map(({ value, label }) => (
+              <DarkChoice key={value} active={pos.documentType === value} onClick={() => pos.setDocumentType(value)}>{label}</DarkChoice>
+            ))}
+          </div>
+        </div>
         <dl className="space-y-1 text-sm">
           <div className="flex justify-between text-forest-300"><dt>Consumo</dt><dd className="tnum">{clp(pos.subtotal)}</dd></div>
           <div className="flex justify-between text-forest-300"><dt>Propina</dt><dd className="tnum">{clp(pos.tip)}</dd></div>
@@ -716,7 +812,7 @@ function ResultSheet({ pos, go }: { pos: POS; go: (s: 'inventario' | 'dashboard'
             <div>
               <div className="text-2xl font-extrabold tnum">{clp(r.sale.total)}</div>
               <div className="text-sm text-muted tnum">
-                {r.sale.label ? `${r.sale.label} · ` : ''}{r.sale.units} productos · propina {clp(r.sale.tip)} · {r.sale.payments.length > 1 ? r.sale.payments.map((p) => `${payLabel(p.medio)} ${clp(p.monto)}`).join(' + ') : payLabel(r.sale.payments[0].medio)}
+                {r.sale.label ? `${r.sale.label} · ` : ''}{r.sale.document === 'factura' ? 'Factura' : 'Boleta'} · {r.sale.units} productos · propina {clp(r.sale.tip)} · {r.sale.payments.length > 1 ? r.sale.payments.map((p) => `${payLabel(p.medio)} ${clp(p.monto)}`).join(' + ') : payLabel(r.sale.payments[0].medio)}
               </div>
             </div>
           </div>

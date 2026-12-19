@@ -7,6 +7,7 @@ CREATE TYPE unidad_medida AS ENUM ('g', 'ml', 'u');
 CREATE TYPE estado_comanda AS ENUM ('abierta', 'cobrada', 'anulada');
 CREATE TYPE estado_venta AS ENUM ('valida', 'anulada');
 CREATE TYPE medio_pago AS ENUM ('efectivo', 'tarjeta', 'transferencia');
+CREATE TYPE tipo_documento AS ENUM ('boleta', 'factura');
 CREATE TYPE tipo_movimiento AS ENUM ('compra', 'venta', 'ajuste', 'merma', 'anulacion');
 
 CREATE TABLE usuario (
@@ -96,7 +97,11 @@ CREATE TABLE comanda (
   nombre_cliente text, modalidad modalidad NOT NULL, estado estado_comanda NOT NULL DEFAULT 'abierta',
   abierta_en timestamptz NOT NULL DEFAULT now(), cerrada_en timestamptz,
   usuario_id uuid NOT NULL REFERENCES usuario(id),
-  CONSTRAINT comanda_ubicacion CHECK (mesa_id IS NOT NULL OR modalidad = 'llevar')
+  adultos integer CHECK (adultos > 0), ninos integer CHECK (ninos >= 0),
+  CONSTRAINT comanda_ubicacion CHECK (mesa_id IS NOT NULL OR modalidad = 'llevar'),
+  -- Personas en la mesa (para estadísticas): obligatorias al servir, vacías para llevar.
+  CONSTRAINT comanda_personas CHECK (CASE WHEN modalidad = 'servir' THEN adultos IS NOT NULL AND ninos IS NOT NULL
+    ELSE adultos IS NULL AND ninos IS NULL END)
 );
 CREATE UNIQUE INDEX comanda_mesa_abierta ON comanda(mesa_id) WHERE estado = 'abierta';
 CREATE TABLE comanda_item (
@@ -114,6 +119,7 @@ CREATE TABLE venta (
   comanda_id uuid NOT NULL UNIQUE REFERENCES comanda(id), modalidad modalidad NOT NULL,
   etiqueta text NOT NULL, subtotal integer NOT NULL CHECK (subtotal >= 0),
   propina integer NOT NULL DEFAULT 0 CHECK (propina >= 0), total integer NOT NULL,
+  tipo_documento tipo_documento NOT NULL DEFAULT 'boleta',
   estado estado_venta NOT NULL DEFAULT 'valida', vendida_en timestamptz NOT NULL DEFAULT now(),
   usuario_id uuid NOT NULL REFERENCES usuario(id), clave_idempotencia uuid NOT NULL UNIQUE,
   CONSTRAINT venta_total CHECK (total = subtotal + propina)

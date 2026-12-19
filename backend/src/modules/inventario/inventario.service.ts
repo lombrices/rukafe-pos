@@ -1,11 +1,21 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { ApiIngredient, ApiMovement } from '@rukafe/domain/api';
 import type { Transaction } from 'kysely';
+import type { Lot } from '@rukafe/domain/types';
 import type { Database } from '../../database/db.types.js';
 import { requirementsForOrders } from '@rukafe/domain/rules/inventory';
 import { CartaService } from '../carta/carta.service.js';
 import { ComandasService } from '../comandas/comandas.service.js';
 import { InventarioRepository } from './inventario.repository.js';
+
+type LotRow = Awaited<ReturnType<InventarioRepository['snapshot']>>['lots'][number];
+
+/** Lotes con vencimiento y saldo, en orden FIFO: el que vence antes primero (igual que al descontar). */
+const availableLots = (lots: LotRow[]): Lot[] => lots
+  .filter((lot): lot is LotRow & { vence_en: Date } => !!lot.vence_en && Number(lot.cantidad_disponible) > 0)
+  .sort((a, b) => a.vence_en.getTime() - b.vence_en.getTime() || a.recibido_en.getTime() - b.recibido_en.getTime())
+  .map((lot) => ({ id: lot.id, qty: Number(lot.cantidad_disponible), expires: lot.vence_en.toISOString().slice(0, 10),
+    receivedAt: lot.recibido_en.toISOString() }));
 
 @Injectable()
 export class InventarioService {
@@ -24,8 +34,7 @@ export class InventarioService {
         stock, committed: reserved, free: Number((stock - reserved).toFixed(3)),
         minStock: Number(item.stock_minimo), unitCost: Number(lastPurchase?.costo_unitario ?? 0),
         perishable: item.perecible,
-        lots: item.perecible ? lots.filter((lot) => lot.vence_en && Number(lot.cantidad_disponible) > 0)
-          .map((lot) => ({ qty: Number(lot.cantidad_disponible), expires: (lot.vence_en as Date).toISOString().slice(0, 10) })) : [],
+        lots: item.perecible ? availableLots(lots) : [],
         lastPurchase: { qty: Number(lastPurchase?.cantidad_inicial ?? 0), unitCost: Number(lastPurchase?.costo_unitario ?? 0) },
       };
     });

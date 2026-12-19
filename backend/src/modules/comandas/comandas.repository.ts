@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Kysely, type Transaction } from 'kysely';
 import { InjectDb } from '../../database/database.module.js';
+import type { Guests } from '@rukafe/domain/types';
 import type { Database } from '../../database/db.types.js';
 
 @Injectable()
@@ -21,9 +22,10 @@ export class ComandasRepository {
     return { orders, items, options };
   }
   table(number: number) { return this.db.selectFrom('mesa').selectAll().where('numero', '=', number).executeTakeFirst(); }
-  async open(tableId: string | null, name: string | null, mode: 'servir' | 'llevar', userId: string) {
-    return this.db.insertInto('comanda').values({ mesa_id: tableId, nombre_cliente: name, modalidad: mode,
-      usuario_id: userId, cerrada_en: null }).returning('id').executeTakeFirstOrThrow();
+  async open(order: { tableId: string | null; name: string | null; mode: 'servir' | 'llevar'; guests: Guests | null }, userId: string) {
+    return this.db.insertInto('comanda').values({ mesa_id: order.tableId, nombre_cliente: order.name, modalidad: order.mode,
+      adultos: order.guests?.adults ?? null, ninos: order.guests?.children ?? null, usuario_id: userId, cerrada_en: null })
+      .returning('id').executeTakeFirstOrThrow();
   }
   get(id: string) { return this.db.selectFrom('comanda').selectAll().where('id', '=', id).executeTakeFirst(); }
   async lock(tx: Transaction<Database>, id: string) {

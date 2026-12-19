@@ -1,7 +1,8 @@
 import { BadRequestException, Body, Controller, Get, Headers, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsIn, IsInt, Min, ValidateNested, isUUID } from 'class-validator';
+import { ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, Min, ValidateNested, isUUID } from 'class-validator';
+import type { DocumentType } from '@rukafe/domain/types';
 import { Roles, type AuthenticatedRequest } from '../../common/auth.guard.js';
 import { CobrosService } from './cobros.service.js';
 
@@ -12,6 +13,7 @@ class PaymentDto {
 class ChargeDto {
   @IsInt() @Min(0) tip!: number;
   @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true }) @Type(() => PaymentDto) payments!: PaymentDto[];
+  @IsOptional() @IsIn(['boleta', 'factura']) document?: DocumentType;
 }
 
 @ApiTags('cobros')
@@ -21,7 +23,7 @@ export class CobrosController {
   @Post('comandas/:id/cobrar') charge(@Param('id') id: string, @Headers('idempotency-key') key: string,
     @Body() body: ChargeDto, @Req() request: AuthenticatedRequest) {
     if (!isUUID(key)) throw new BadRequestException('Idempotency-Key debe ser UUID');
-    return this.sales.charge(id, key, body.tip, body.payments, request.user.id);
+    return this.sales.charge(id, key, body, request.user.id);
   }
   @Get('ventas') list(@Query('desde') from?: string, @Query('hasta') to?: string) {
     if (from && Number.isNaN(Date.parse(from))) throw new BadRequestException('Fecha desde inválida');

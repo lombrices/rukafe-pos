@@ -25,6 +25,8 @@ export type RolUsuario = "barista" | "dueno";
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export type TipoDocumento = "boleta" | "factura";
+
 export type TipoMovimiento = "ajuste" | "anulacion" | "compra" | "merma" | "venta";
 
 export type UnidadMedida = "g" | "ml" | "u";
@@ -38,11 +40,13 @@ export interface Categoria {
 
 export interface Comanda {
   abierta_en: Generated<Timestamp>;
+  adultos: number | null;
   cerrada_en: Timestamp | null;
   estado: Generated<EstadoComanda>;
   id: Generated<string>;
   mesa_id: string | null;
   modalidad: Modalidad;
+  ninos: number | null;
   nombre_cliente: string | null;
   usuario_id: string;
 }
@@ -236,6 +240,7 @@ export interface Venta {
   numero: Generated<Int8>;
   propina: Generated<number>;
   subtotal: number;
+  tipo_documento: Generated<TipoDocumento>;
   total: number;
   usuario_id: string;
   vendida_en: Generated<Timestamp>;

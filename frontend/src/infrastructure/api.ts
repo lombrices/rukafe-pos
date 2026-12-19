@@ -29,6 +29,8 @@ export const post = <T>(path: string, body: unknown, headers?: HeadersInit) => a
   { method: 'POST', body: JSON.stringify(body), headers });
 export const patch = <T>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
 export const remove = <T>(path: string) => api<T>(path, { method: 'DELETE' });
+export const addTable = () => post<ApiTable>('/mesas', {});
+export const removeTable = (id: string) => remove<void>(`/mesas/${id}`);
 
 const range = (from: Date, to: Date) => `?desde=${encodeURIComponent(from.toISOString())}&hasta=${encodeURIComponent(to.toISOString())}`;
 

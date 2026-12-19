@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApiOrder, CatalogResponse, Payment } from '@rukafe/domain/api';
-import type { Ingredient, Mode, PaymentMethod, Product } from '@rukafe/domain/types';
+import type { DocumentType, Guests, Ingredient, Mode, PaymentMethod, Product } from '@rukafe/domain/types';
 import { maxUnits, requirementsFor } from '@rukafe/domain/rules/inventory';
 import { cartSubtotal, findPresentation, itemKey, itemUnitPrice, presentationsFor, priceFor } from '@rukafe/domain/rules/pricing';
 import { orderLabel } from '@rukafe/domain/rules/orders';
@@ -15,7 +15,7 @@ import { errorText, useRefresh, useScreenState } from '../session';
 const EMPTY_CATALOG: CatalogResponse = { categories: [], lines: [], products: [], optionGroups: [], promosToday: [] };
 
 export type CheckoutResult =
-  | { ok: true; sale: { total: number; tip: number; label: string; units: number; payments: Payment[]; numero: number };
+  | { ok: true; sale: { total: number; tip: number; label: string; units: number; payments: Payment[]; numero: number; document: DocumentType };
     consumed: { ingredient: Ingredient; qty: number }[]; missing: Ingredient[] }
   | { ok: false; reason: 'error'; message: string };
 
@@ -56,6 +56,8 @@ export function usePOS() {
   const [tipChoice, setTipChoice] = useState<TipChoice>({ kind: 'pct', pct: 10 });
   const [payment, setPayment] = useState<PaymentMethod>('tarjeta');
   const [split, setSplit] = useState<SplitPayment | null>(null);
+  /** Boleta o factura: solo se registra en la venta (la emisión al SII es una fase posterior). */
+  const [documentType, setDocumentType] = useState<DocumentType>('boleta');
   const [last, setLast] = useState<CheckoutResult | null>(null);
   const [paying, setPaying] = useState(false);
   /** Idempotency-Key por intento de cobro: un doble toque o un reintento no cobra dos veces. */
@@ -73,7 +75,7 @@ export function usePOS() {
   /** Stock libre: la API ya descuenta lo comprometido por todas las comandas abiertas. */
   const free = useMemo(() => ingredients.map((i) => ({ ...i, stock: i.free ?? i.stock })), [ingredients]);
 
-  const tables = (tablesQuery.data ?? []).filter((t) => t.activa).map((t) => ({ n: t.numero, order: orders.find((o) => o.table === t.numero) ?? null }));
+  const tables = (tablesQuery.data ?? []).filter((t) => t.activa).map((t) => ({ id: t.id, n: t.numero, order: orders.find((o) => o.table === t.numero) ?? null }));
   const takeaway = orders.filter((o) => o.table == null);
 
   const inCategory = catalog.products.filter((p) => forSale(p) && p.categoryId === category && presentationsFor(p, mode).length > 0);
@@ -121,12 +123,15 @@ export function usePOS() {
     if (active && active.id !== keep && active.items.length === 0) remove(`/comandas/${active.id}`).then(refresh, fail);
   };
 
-  const open = (table: number | null, name?: string) => {
+  /** Abre la comanda de una mesa (con adultos y niños) o un pedido para llevar (con nombre). */
+  const open = (table: number | null, opts: { name?: string; guests?: Guests } = {}) => {
     const existing = table != null ? orders.find((o) => o.table === table) : undefined;
     if (existing) return setActiveOrderId(existing.id);
     dropIfEmpty();
     setCategory(first);
-    post<{ id: string }>('/comandas', { table, name: table == null ? name || 'Para llevar' : undefined })
+    post<{ id: string }>('/comandas', table == null
+      ? { table, name: opts.name || 'Para llevar' }
+      : { table, ...opts.guests })
       .then(async ({ id }) => { await refresh(); setActiveOrderId(id); }, fail);
   };
 
@@ -141,11 +146,11 @@ export function usePOS() {
     const required = requirementsFor(active.items, catalog, active.mode);
     setPaying(true);
     try {
-      const charged = await chargeOrder(active.id, { tip, payments: split$.payments }, chargeKey.current.key);
+      const charged = await chargeOrder(active.id, { tip, payments: split$.payments, document: documentType }, chargeKey.current.key);
       const byId = new Map(ingredients.map((i) => [i.id, i]));
       const result: CheckoutResult = { ok: true,
         sale: { total: charged.total, tip, label: orderLabel(active), units: active.items.reduce((s, i) => s + i.qty, 0),
-          payments: split$.payments, numero: charged.numero },
+          payments: split$.payments, numero: charged.numero, document: documentType },
         consumed: [...required].flatMap(([id, qty]) => byId.has(id) ? [{ ingredient: byId.get(id)!, qty }] : []),
         missing: charged.missingIngredients.flatMap((id) => byId.has(id) ? [byId.get(id)!] : []) };
       chargeKey.current = null;
@@ -154,6 +159,7 @@ export function usePOS() {
       setActiveOrderId(null);
       setTipChoice({ kind: 'pct', pct: 10 });
       setSplit(null);
+      setDocumentType('boleta');
       await refresh();
       return result;
     } catch (error) {
@@ -169,7 +175,7 @@ export function usePOS() {
     category, setCategory: (id: string) => { setCategory(id); setLine(null); },
     lines, line, setLine,
     orders, tables, takeaway, active, totalOf, label: orderLabel,
-    select: (id: string | null) => { dropIfEmpty(id); setSplit(null); setActiveOrderId(id); },
+    select: (id: string | null) => { dropIfEmpty(id); setSplit(null); setDocumentType('boleta'); setActiveOrderId(id); },
     open,
     cancel: () => {
       if (!active) return;
@@ -182,6 +188,7 @@ export function usePOS() {
     subtotal, tip, total,
     tipChoice, setTipChoice,
     payment, setPayment,
+    documentType, setDocumentType,
     split, setSplit, paymentsValid: split$.valid, payments: split$.payments,
     pay, paying, last, dismissLast: () => setLast(null),
     productsAll: catalog.products,

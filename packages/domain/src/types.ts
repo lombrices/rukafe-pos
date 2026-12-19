@@ -91,8 +91,12 @@ export type Unit = 'g' | 'ml' | 'u';
 
 /** Lote con vencimiento, solo para perecibles. */
 export interface Lot {
+  /** id del lote en la base de datos (las reglas locales pueden crear lotes sin id). */
+  id?: string;
   qty: number;
   expires: string; // YYYY-MM-DD
+  /** Fecha y hora en que se recibió el lote (ISO); la API la entrega para mostrar la fecha de compra. */
+  receivedAt?: string;
 }
 
 export interface Ingredient {
@@ -127,18 +131,26 @@ export interface CartItem {
  * Comanda abierta: una mesa o un pedido para llevar que se va completando
  * hasta que el cliente paga. Puede haber varias abiertas a la vez.
  */
+/** Personas sentadas en una mesa, registradas al abrirla para estadísticas. */
+export interface Guests { adults: number; children: number }
+
 export interface OpenOrder {
   id: string;
   /** Mesa (1, 2, …) o null si es para llevar. */
   table: number | null;
   /** Nombre del cliente para pedidos para llevar. */
   name?: string;
+  /** Adultos y niños en la mesa al abrirla (no aplica para llevar). */
+  guests?: Guests;
   mode: Mode;
   items: CartItem[];
   openedAt: string; // ISO local
 }
 
 export type PaymentMethod = 'efectivo' | 'tarjeta' | 'transferencia';
+
+/** Documento tributario que pidió el cliente. Solo se registra; la emisión al SII es una fase posterior. */
+export type DocumentType = 'boleta' | 'factura';
 
 export interface SaleLine {
   productId: string;

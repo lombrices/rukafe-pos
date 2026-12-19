@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { ApiSale, ChargeResult, Payment, SaleDetail } from '@rukafe/domain/api';
+import type { ApiSale, ChargeRequest, ChargeResult, SaleDetail } from '@rukafe/domain/api';
 import { itemName, itemRecipe, itemUnitPrice, findOptions } from '@rukafe/domain/rules/pricing';
 import { availableToday } from '@rukafe/domain/rules/catalog';
 import { CartaService } from '../carta/carta.service.js';
@@ -13,7 +13,8 @@ export class CobrosService {
   constructor(private readonly repo: CobrosRepository, private readonly orders: ComandasService,
     private readonly carta: CartaService, private readonly inventory: InventarioService) {}
 
-  async charge(orderId: string, key: string, tip: number, payments: Payment[], userId: string): Promise<ChargeResult> {
+  async charge(orderId: string, key: string, request: ChargeRequest, userId: string): Promise<ChargeResult> {
+    const { tip, payments, document = 'boleta' } = request;
     if (!Number.isInteger(tip) || tip < 0 || !payments.length || payments.some((payment) => !Number.isInteger(payment.monto) || payment.monto <= 0)) {
       throw new UnprocessableEntityException('Propina o pagos inválidos');
     }
@@ -52,7 +53,7 @@ export class CobrosService {
       const table = order.mesa_id ? await this.repo.tableNumber(tx, order.mesa_id) : null;
       const label = table ? `Mesa ${table.numero}` : `Llevar${order.nombre_cliente ? `: ${order.nombre_cliente}` : ''}`;
       const sale = await this.repo.insertSale(tx, { orderId, mode: order.modalidad, label,
-        subtotal, tip, total, userId, key });
+        subtotal, tip, total, document, userId, key });
       const changed = new Set<string>();
       const missing = new Set<string>();
       for (const row of validated) {
@@ -106,7 +107,7 @@ export class CobrosService {
     const [main] = [...payments].sort((a, b) => b.monto - a.monto);
     return {
       id: row.id, numero: Number(row.numero), at: row.vendida_en.toISOString(), mode: row.modalidad, label: row.etiqueta,
-      subtotal: row.subtotal, tip: row.propina, total: row.total, payment: main?.medio ?? 'efectivo', payments,
+      subtotal: row.subtotal, tip: row.propina, total: row.total, document: row.tipo_documento, payment: main?.medio ?? 'efectivo', payments,
       lines: row.details.map((detail) => ({ productId: detail.producto_id,
         presentationId: detail.presentacion_id ?? detail.promocion_id ?? '',
         name: detail.nombre, qty: detail.cantidad, unitPrice: detail.precio_unitario,
