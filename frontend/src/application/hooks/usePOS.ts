@@ -73,7 +73,7 @@ export function usePOS() {
   /** Stock libre: la API ya descuenta lo comprometido por todas las comandas abiertas. */
   const free = useMemo(() => ingredients.map((i) => ({ ...i, stock: i.free ?? i.stock })), [ingredients]);
 
-  const tables = (tablesQuery.data ?? []).filter((t) => t.activa).map((t) => ({ n: t.numero, order: orders.find((o) => o.table === t.numero) ?? null }));
+  const tables = (tablesQuery.data ?? []).filter((t) => t.activa).map((t) => ({ id: t.id, n: t.numero, order: orders.find((o) => o.table === t.numero) ?? null }));
   const takeaway = orders.filter((o) => o.table == null);
 
   const inCategory = catalog.products.filter((p) => forSale(p) && p.categoryId === category && presentationsFor(p, mode).length > 0);

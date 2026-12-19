@@ -92,3 +92,22 @@ test('el dueño lista grupos, promociones, movimientos y métricas por línea', 
   const metrics = await request(server).get('/api/v1/dashboard/productos').set('Cookie', owner).expect(200);
   assert.ok(Array.isArray(metrics.body.products) && Array.isArray(metrics.body.lines));
 });
+
+test('el dueño agrega y quita mesas; el barista no puede', integration, async () => {
+  const server = app.getHttpServer();
+  await request(server).post('/api/v1/mesas').set('Cookie', barista).expect(403);
+  const added = (await request(server).post('/api/v1/mesas').set('Cookie', owner).expect(201)).body as { id: string; numero: number; activa: boolean };
+  assert.equal(added.activa, true);
+  const opened = await request(server).post('/api/v1/comandas').set('Cookie', barista).send({ table: added.numero, adults: 2, children: 0 }).expect(201);
+  await request(server).delete(`/api/v1/mesas/${added.id}`).set('Cookie', owner).expect(409);
+  await request(server).delete(`/api/v1/comandas/${opened.body.id}`).set('Cookie', barista).expect(200);
+  await request(server).delete(`/api/v1/mesas/${added.id}`).set('Cookie', barista).expect(403);
+  await request(server).delete(`/api/v1/mesas/${added.id}`).set('Cookie', owner).expect(204);
+  await request(server).post('/api/v1/comandas').set('Cookie', barista).send({ table: added.numero, adults: 2, children: 0 }).expect(400);
+  const again = (await request(server).post('/api/v1/mesas').set('Cookie', owner).expect(201)).body as { numero: number };
+  assert.equal(again.numero, added.numero);
+  const id = (await request(server).get('/api/v1/mesas').set('Cookie', owner).expect(200)).body
+    .find((t: { numero: number }) => t.numero === again.numero).id as string;
+  await request(server).delete(`/api/v1/mesas/${id}`).set('Cookie', owner).expect(204);
+  await request(server).delete(`/api/v1/mesas/${crypto.randomUUID()}`).set('Cookie', owner).expect(404);
+});
