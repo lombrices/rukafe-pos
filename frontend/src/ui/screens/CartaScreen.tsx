@@ -256,7 +256,9 @@ export function CartaScreen() {
                       {' · '}hasta {g.max}
                     </div>
                   </div>
-                  <GhostButton onClick={() => setGroup(g)}><Pencil size={16} /> Editar</GhostButton>
+                  <GhostButton onClick={() => setGroup(g)} disabled={cat.isSavingGroup(g.id)}>
+                    <Pencil size={16} /> {cat.isSavingGroup(g.id) ? 'Guardando…' : 'Editar'}
+                  </GhostButton>
                 </li>
               ))}
             </ul>
@@ -484,7 +486,7 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
               <Disclosure icon={PlusCircle} title="Adicionales" summary={groupsSummary}>
                 <p className="text-[13px] text-muted mb-3">Extras que el cliente puede sumar, como un syrup. Siempre son opcionales al vender.</p>
                 <div className="flex flex-wrap gap-2">
-                  {cat.optionGroups.map((g) => {
+                  {cat.optionGroups.filter((g) => !cat.isUnsavedGroup(g.id)).map((g) => {
                     const on = d.optionGroupIds.includes(g.id);
                     return (
                       <button key={g.id} onClick={() => toggleGroup(g.id)} aria-pressed={on}
