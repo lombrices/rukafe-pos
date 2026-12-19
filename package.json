@@ -16,6 +16,7 @@
     "db:owner": "npm run db:owner -w backend",
     "db:check": "npm run db:check -w backend --",
     "db:seed-demo": "npm run db:seed-demo -w backend",
+    "db:seed-carta": "npm run db:seed-carta -w backend --",
     "postinstall": "npm run build -w packages/domain"
   }
 }
