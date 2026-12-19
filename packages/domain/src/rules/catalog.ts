@@ -8,6 +8,18 @@ import { findPresentation, itemName } from './pricing';
 export const slug = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item';
 
+/** Texto sin tildes ni mayúsculas, para comparar «cafe» con «Café». */
+export const plainText = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Palabras de una búsqueda, ya sin tildes ni mayúsculas; vacío si no hay nada que buscar. */
+export const searchWords = (query: string) => plainText(query).split(/\s+/).filter(Boolean);
+
+/** El texto contiene todas las palabras, en cualquier orden y sin importar tildes. */
+export const matchesSearch = (text: string, words: string[]) => {
+  const haystack = plainText(text);
+  return words.every((word) => haystack.includes(word));
+};
+
 /** Id nuevo que no choca con los existentes: "pizza", "pizza-2", "pizza-3"… */
 export const uniqueId = (base: string, taken: Iterable<string>) => {
   const set = new Set(taken);

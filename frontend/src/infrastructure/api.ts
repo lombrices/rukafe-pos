@@ -21,7 +21,37 @@ export const stockShortageOf = (error: unknown): StockShortageError | null => {
   return body?.code === STOCK_SHORTAGE && Array.isArray(body.shortages) ? body as StockShortageError : null;
 };
 
+/**
+ * Peticiones en curso, separadas en lecturas y escrituras, para mostrar en toda la app
+ * que algo está cargando o guardándose (ver ActivityIndicator).
+ */
+export type ApiActivity = { reads: number; writes: number };
+let activity: ApiActivity = { reads: 0, writes: 0 };
+const activityListeners = new Set<() => void>();
+const track = (kind: keyof ApiActivity, delta: number) => {
+  activity = { ...activity, [kind]: activity[kind] + delta };
+  activityListeners.forEach((listener) => listener());
+};
+export const subscribeApiActivity = (listener: () => void) => {
+  activityListeners.add(listener);
+  return () => { activityListeners.delete(listener); };
+};
+export const getApiActivity = () => activity;
+const IDLE: ApiActivity = { reads: 0, writes: 0 };
+/** En el servidor no hay peticiones del navegador. */
+export const getServerApiActivity = () => IDLE;
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const kind: keyof ApiActivity = (init?.method ?? 'GET').toUpperCase() === 'GET' ? 'reads' : 'writes';
+  track(kind, 1);
+  try {
+    return await request<T>(path, init);
+  } finally {
+    track(kind, -1);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1${path}`, { credentials: 'include', cache: 'no-store',
     ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } });
   if (!response.ok) {

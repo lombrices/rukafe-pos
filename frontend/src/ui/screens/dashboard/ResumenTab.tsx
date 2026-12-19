@@ -6,7 +6,7 @@ import type { PaymentMethod } from '@rukafe/domain/types';
 import { fmtDay, WEEKDAYS } from '@rukafe/domain/rules/dates';
 import { clp } from '@rukafe/domain/rules/pricing';
 import type { DashboardState } from '../../../application/hooks/useDashboard';
-import { Card, cx, ErrorBanner, GhostButton, Sheet } from '../../components/ui';
+import { Card, cx, ErrorBanner, GhostButton, Sheet, Spinner } from '../../components/ui';
 import { axisProps, BarList, ChartTip, ChartTitle, COPPER, Delta, GREEN, GRID, KpiTile, pct, short } from './parts';
 
 export const PAY_LABEL: Record<PaymentMethod, string> = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia' };
@@ -198,7 +198,7 @@ function RecentSales({ d }: { d: DashboardState }) {
         <div className="mt-3">
           <ErrorBanner message={d.cancelError} />
           {sales.length === 0 ? (
-            <p className="text-muted text-sm">{d.recent.isPending ? 'Cargando…' : 'Todavía no hay ventas en este período.'}</p>
+            <p className="text-muted text-sm flex items-center gap-2">{d.recent.isPending ? <><Spinner size={16} /> Cargando ventas…</> : 'Todavía no hay ventas en este período.'}</p>
           ) : (
             <ul className="divide-y divide-line">
               {sales.map((r) => (
@@ -222,9 +222,9 @@ function RecentSales({ d }: { d: DashboardState }) {
         footer={
           <div className="grid grid-cols-2 gap-2">
             <GhostButton className="min-h-[52px]" onClick={() => setCancelling(null)}>No, volver</GhostButton>
-            <button disabled={d.cancelling} className="min-h-[52px] rounded-2xl bg-tomato text-white font-bold disabled:opacity-50"
+            <button disabled={d.cancelling} aria-busy={d.cancelling || undefined} className="min-h-[52px] rounded-2xl bg-tomato text-white font-bold disabled:opacity-50 flex items-center justify-center gap-2"
               onClick={async () => { if (cancelling) { try { await d.cancelSale(cancelling.id); } catch { /* el aviso queda en pantalla */ } } setCancelling(null); }}>
-              Sí, anular
+              {d.cancelling ? <><Spinner size={18} /> Anulando…</> : 'Sí, anular'}
             </button>
           </div>
         }

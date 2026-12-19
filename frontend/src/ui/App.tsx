@@ -5,7 +5,7 @@ import { BookOpen, Boxes, LayoutDashboard, LogOut, Moon, PanelLeftClose, PanelLe
 import { isExpiringSoon, isLow } from '@rukafe/domain/rules/inventory';
 import { ScreenStateProvider, useMe, useScreenState } from '../application/session';
 import { getIngredients, logout } from '../infrastructure/api';
-import { cx } from './components/ui';
+import { ActivityIndicator, cx } from './components/ui';
 import logo from '../assets/logo-blanco.png';
 import { SellScreen } from './screens/SellScreen';
 import { InventoryScreen } from './screens/InventoryScreen';
@@ -100,6 +100,7 @@ function Shell() {
 
   return (
     <div className="h-full flex bg-page text-ink font-sans">
+      <ActivityIndicator />
       {/* Barra lateral: tablet y escritorio */}
       <aside className={cx('hidden sm:flex shrink-0 flex-col bg-forest text-forest-100 gap-6 transition-[width]', wide ? 'w-[232px] p-4' : 'w-[92px] p-3')}>
         <div className={cx('flex items-center pt-1', wide ? 'justify-between px-1' : 'flex-col gap-3')}>

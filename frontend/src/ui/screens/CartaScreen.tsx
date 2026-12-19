@@ -7,11 +7,46 @@ import { useCatalog, type CatalogFilter } from '../../application/hooks/useCatal
 import { buildRecipe, CUP_IDS, cupOf, priceRange, productProblems, type CupId, type CupIngredients } from '@rukafe/domain/rules/catalog';
 import { fmtQty } from '@rukafe/domain/rules/inventory';
 import { clp, recipeCost } from '@rukafe/domain/rules/pricing';
-import { Badge, Card, cx, GhostButton, PrimaryButton, ScreenHeader, Segmented, Sheet, Switch, ErrorBanner, LoadState } from '../components/ui';
+import { Badge, Card, cx, GhostButton, PrimaryButton, ScreenHeader, Segmented, Sheet, Switch, ErrorBanner, LoadState, useBusy } from '../components/ui';
 import { inputCls, PriceInput } from '../components/form';
 import { PromotionsPanel } from './PromotionsPanel';
 
 type Catalog = ReturnType<typeof useCatalog>;
+
+/** Confirma antes de eliminar una categoría junto con todos sus productos. */
+function DeleteCategorySheet({ cat, category, onClose, onDeleted }: {
+  cat: Catalog; category: { id: string; name: string }; onClose: () => void; onDeleted: () => void;
+}) {
+  const products = cat.productsOf(category.id, 'todo');
+  const busy = products.filter((p) => cat.inOpenOrders(p));
+  const names = products.slice(0, 6).map((p) => p.name).join(', ') + (products.length > 6 ? ` y ${products.length - 6} más` : '');
+  return (
+    <Sheet open onClose={onClose} title={`¿Eliminar ${category.name}?`}
+      footer={
+        <div className="flex gap-2">
+          <GhostButton className="flex-1 min-h-[52px]" onClick={onClose}>Cancelar</GhostButton>
+          <button className="flex-1 min-h-[52px] rounded-2xl bg-tomato text-white font-bold hover:bg-tomato-600 disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={busy.length > 0}
+            onClick={() => { onClose(); onDeleted(); void cat.removeCategory(category.id); }}>
+            {products.length > 0 ? `Eliminar con ${products.length} ${products.length === 1 ? 'producto' : 'productos'}` : 'Eliminar'}
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-2">
+        {products.length > 0
+          ? <p>Se elimina la categoría y <strong>todos sus productos</strong>: {names}. No se puede deshacer.</p>
+          : <p>La categoría está vacía. Se elimina de la carta.</p>}
+        <p className="text-muted">Las ventas pasadas no cambian.</p>
+        {busy.length > 0 && (
+          <p className="text-tomato font-semibold">
+            {busy.map((p) => p.name).join(', ')} {busy.length === 1 ? 'está' : 'están'} en una comanda abierta. Ciérrala o cancélala antes de eliminar la categoría.
+          </p>
+        )}
+      </div>
+    </Sheet>
+  );
+}
 
 /** "$3.000" o "$3.000 a $3.500"; "—" si no se vende en esa modalidad. */
 const rangeLabel = (p: Product, mode: Mode) => {
@@ -29,6 +64,7 @@ export function CartaScreen() {
   const [newCat, setNewCat] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [group, setGroup] = useState<OptionGroup | null>(null);
+  const [deletingCat, setDeletingCat] = useState<{ id: string; name: string } | null>(null);
   /** Con un filtro activo solo se ven las categorías que tienen productos de ese tipo. */
   const visible = cat.categories.filter((c) => {
     const n = cat.countOf(c.id);
@@ -56,6 +92,10 @@ export function CartaScreen() {
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 pt-4 pb-28 sm:pb-8">
       <ScreenHeader title="Carta" subtitle={cat.canEdit ? 'Lo que cambies aquí se ve al tiro en Vender.' : 'Solo el dueño puede editar la carta.'} />
+      {deletingCat && (
+        <DeleteCategorySheet cat={cat} category={deletingCat} onClose={() => setDeletingCat(null)}
+          onDeleted={() => setSelected(cat.categories.find((c) => c.id !== deletingCat.id)?.id ?? '')} />
+      )}
       <ErrorBanner message={cat.error} onClose={cat.dismissError} />
 
       {/* Pestañas principales: siempre en el mismo lugar, para que la pantalla no salte al cambiar. */}
@@ -183,12 +223,10 @@ export function CartaScreen() {
                   </div>
                 )}
                 <div className="flex items-center gap-1">
-                  {count.total === 0 && (
-                    <button
-                      onClick={() => { cat.removeCategory(current.id); setSelected(cat.categories.find((c) => c.id !== current.id)?.id ?? ''); }}
-                      className="h-11 w-11 grid place-items-center rounded-xl hover:bg-tomato-soft text-tomato" aria-label="Borrar categoría vacía" title="Borrar categoría"
-                    ><Trash2 size={18} /></button>
-                  )}
+                  <button
+                    onClick={() => setDeletingCat({ id: current.id, name: current.name })}
+                    className="h-11 w-11 grid place-items-center rounded-xl hover:bg-tomato-soft text-tomato" aria-label={`Eliminar categoría ${current.name}`} title="Eliminar categoría"
+                  ><Trash2 size={18} /></button>
                 </div>
               </div>
 
@@ -294,11 +332,17 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
     set({ presentations: [...d.presentations, { id: '', name, prices: {}, recipe: base }] });
     setSizesOpen(false);
   };
+  // Se cierra solo cuando la API confirma: si falla, lo escrito sigue aquí para reintentar.
+  const [saving, run] = useBusy();
+  const [saveFailed, setSaveFailed] = useState(false);
   const save = () => {
     setTried(true);
     if (problems.length) return;
-    cat.saveProduct(d);
-    onClose();
+    void run(async () => {
+      const saved = await cat.saveProduct(d);
+      setSaveFailed(saved === undefined);
+      if (saved !== undefined) onClose();
+    });
   };
   const toggleGroup = (id: string) =>
     set({ optionGroupIds: d.optionGroupIds.includes(id) ? d.optionGroupIds.filter((x) => x !== id) : [...d.optionGroupIds, id] });
@@ -357,8 +401,9 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
                 <Trash2 size={20} /> Eliminar
               </button>
             )}
-            <PrimaryButton className="flex-1" onClick={save}>{isNew ? 'Agregar a la carta' : 'Guardar cambios'}</PrimaryButton>
+            <PrimaryButton className="flex-1" onClick={save} loading={saving} loadingText="Guardando…">{isNew ? 'Agregar a la carta' : 'Guardar cambios'}</PrimaryButton>
           </div>
+          {saveFailed && cat.error && <p role="alert" className="text-[13px] font-semibold text-tomato">No se guardó: {cat.error}. Tus cambios siguen aquí; inténtalo de nuevo.</p>}
         </div>
       }
     >
@@ -522,6 +567,13 @@ function GroupEditor({ cat, group, onClose }: { cat: Catalog; group: OptionGroup
     setG({ ...g, options: g.options.map((o, j) => (j === i ? { ...o, ...patch } : o)) });
   const isNew = !group.id;
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [saving, run] = useBusy();
+  const [saveFailed, setSaveFailed] = useState(false);
+  const save = () => run(async () => {
+    const saved = await cat.saveOptionGroup(g);
+    setSaveFailed(saved === undefined);
+    if (saved !== undefined) onClose();
+  });
   // Los adicionales nuevos se guardan sin id: el caso de uso les asigna uno a partir del nombre.
   const addOpt = () => setG({ ...g, options: [...g.options, { id: '', name: '', price: 500, recipe: [] }] });
   if (confirmDelete) {
@@ -546,13 +598,16 @@ function GroupEditor({ cat, group, onClose }: { cat: Catalog; group: OptionGroup
       onClose={onClose}
       title={isNew ? 'Nuevo grupo de adicionales' : `Adicionales · ${group.name}`}
       footer={
-        <div className="flex gap-2">
-          {!isNew && (
-            <button onClick={() => setConfirmDelete(true)} className="h-[52px] shrink-0 px-4 flex items-center gap-2 rounded-2xl border border-line text-tomato font-semibold hover:bg-tomato-soft">
-              <Trash2 size={20} /> Eliminar
-            </button>
-          )}
-          <PrimaryButton className="flex-1" disabled={!valid} onClick={() => { cat.saveOptionGroup(g); onClose(); }}>{isNew ? 'Crear grupo' : 'Guardar'}</PrimaryButton>
+        <div className="space-y-2">
+          <div className="flex gap-2">
+            {!isNew && (
+              <button onClick={() => setConfirmDelete(true)} className="h-[52px] shrink-0 px-4 flex items-center gap-2 rounded-2xl border border-line text-tomato font-semibold hover:bg-tomato-soft">
+                <Trash2 size={20} /> Eliminar
+              </button>
+            )}
+            <PrimaryButton className="flex-1" disabled={!valid} loading={saving} loadingText="Guardando…" onClick={save}>{isNew ? 'Crear grupo' : 'Guardar'}</PrimaryButton>
+          </div>
+          {saveFailed && cat.error && <p role="alert" className="text-[13px] font-semibold text-tomato">No se guardó: {cat.error}. Tus cambios siguen aquí; inténtalo de nuevo.</p>}
         </div>
       }
     >

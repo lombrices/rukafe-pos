@@ -5,7 +5,7 @@ import type { useCatalog } from '../../application/hooks/useCatalog';
 import { PROMO_CATEGORY_ID, productProblems, promoContents, promoPresentation, weekdaysLabel } from '@rukafe/domain/rules/catalog';
 import { parseYmd, weekdayMon0, WEEKDAYS, WEEKDAYS_SHORT } from '@rukafe/domain/rules/dates';
 import { clp, priceFor } from '@rukafe/domain/rules/pricing';
-import { Badge, Card, cx, GhostButton, PrimaryButton, Sheet, Switch } from '../components/ui';
+import { Badge, Card, cx, GhostButton, PrimaryButton, Sheet, Switch, useBusy } from '../components/ui';
 import { inputCls, PriceInput } from '../components/form';
 
 type Catalog = ReturnType<typeof useCatalog>;
@@ -109,6 +109,14 @@ function PromoEditor({ cat, draft, onClose }: { cat: Catalog; draft: ProductDraf
   const regular = regularPrice(cat.products, deal.items);
   const problems = productProblems(d);
   const isNew = !draft.id;
+  // Se cierra solo cuando la API confirma: si falla, lo escrito sigue aquí para reintentar.
+  const [saving, run] = useBusy();
+  const [saveFailed, setSaveFailed] = useState(false);
+  const save = () => run(async () => {
+    const saved = await cat.saveProduct(d);
+    setSaveFailed(saved === undefined);
+    if (saved !== undefined) onClose();
+  });
 
   if (confirmDelete && draft.id) {
     return (
@@ -140,10 +148,11 @@ function PromoEditor({ cat, draft, onClose }: { cat: Catalog; draft: ProductDraf
                 <Trash2 size={20} /> Eliminar
               </button>
             )}
-            <PrimaryButton className="flex-1" disabled={problems.length > 0} onClick={() => { cat.saveProduct(d); onClose(); }}>
+            <PrimaryButton className="flex-1" disabled={problems.length > 0} loading={saving} loadingText="Guardando…" onClick={save}>
               {isNew ? 'Crear promoción' : 'Guardar'}
             </PrimaryButton>
           </div>
+          {saveFailed && cat.error && <p role="alert" className="text-[13px] font-semibold text-tomato">No se guardó: {cat.error}. Tus cambios siguen aquí; inténtalo de nuevo.</p>}
         </div>
       }
     >

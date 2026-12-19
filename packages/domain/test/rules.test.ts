@@ -7,6 +7,7 @@ import { ymd } from '../src/rules/dates';
 import { delta, isYmd, periodFor, previousRange, weekdayWindow } from '../src/rules/periods';
 import { csvCell, salesCsvName, salesToCsv, SALES_CSV_HEADER } from '../src/rules/export';
 import type { ApiSale } from '../src/api';
+import { matchesSearch, searchWords } from '../src/rules/catalog';
 
 const now = new Date(2026, 11, 18, 15, 30);
 const today = ymd(now);
@@ -240,5 +241,20 @@ describe('stock al agregar a la comanda', () => {
   it('el texto dice cuánto queda y cuánto se necesita', () => {
     expect(shortageText([{ name: 'Leche', unit: 'ml', needed: 450, free: 300 }])).toBe('No alcanza Leche (quedan 300 ml, se necesitan 450 ml)');
     expect(shortageText([])).toBe('');
+  });
+});
+
+describe('buscador de Vender', () => {
+  it('ignora tildes y mayúsculas', () => {
+    expect(matchesSearch('Café Latte', searchWords('cafe'))).toBe(true);
+    expect(matchesSearch('Té e infusiones', searchWords('TE'))).toBe(true);
+  });
+  it('exige todas las palabras, en cualquier orden', () => {
+    expect(matchesSearch('Latte vainilla Calientes', searchWords('vainilla latte'))).toBe(true);
+    expect(matchesSearch('Latte Calientes', searchWords('latte vainilla'))).toBe(false);
+  });
+  it('una búsqueda vacía o con solo espacios no tiene palabras', () => {
+    expect(searchWords('   ')).toEqual([]);
+    expect(searchWords('  Torta   Chocolate ')).toEqual(['torta', 'chocolate']);
   });
 });

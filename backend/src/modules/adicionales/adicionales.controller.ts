@@ -4,6 +4,7 @@ import { Type } from 'class-transformer';
 import { IsArray, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
 import { Roles } from '../../common/auth.guard.js';
 import { AdicionalesService } from './adicionales.service.js';
+import { InvalidatesCarta } from '../carta/carta-cache.js';
 
 class LineDto { @IsUUID() ingredientId!: string; @IsNumber() @Min(0.001) qty!: number; }
 class OptionDto {
@@ -21,6 +22,7 @@ class GroupDto {
 }
 
 @Roles('dueno')
+@InvalidatesCarta()
 @ApiTags('adicionales')
 @Controller('adicionales/grupos')
 export class AdicionalesController {

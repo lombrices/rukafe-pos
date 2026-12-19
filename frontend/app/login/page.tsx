@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import logo from '../../src/assets/logo-blanco.png';
+import { Spinner } from '../../src/ui/components/ui';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -41,7 +42,9 @@ export default function LoginPage() {
         <input name="password" type="password" autoComplete="current-password" required className="mt-2 w-full rounded-xl border border-line bg-page px-3 py-3" />
       </label>
       {error && <p role="alert" className="text-tomato">{error}</p>}
-      <button disabled={loading} className="w-full min-h-[52px] rounded-2xl bg-copper hover:bg-copper-600 px-4 font-bold text-white disabled:opacity-50">{loading ? 'Ingresando…' : 'Ingresar'}</button>
+      <button disabled={loading} aria-busy={loading || undefined} className="w-full min-h-[52px] rounded-2xl bg-copper hover:bg-copper-600 px-4 font-bold text-white disabled:opacity-70 disabled:cursor-wait flex items-center justify-center gap-2">
+        {loading ? <><Spinner size={20} /> Ingresando…</> : 'Ingresar'}
+      </button>
       </div>
     </form>
   </main>;

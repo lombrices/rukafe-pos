@@ -41,6 +41,8 @@ export function useCatalog() {
   const [updatingActiveIds, setUpdatingActiveIds] = useState<Set<string>>(() => new Set());
   const [pendingActive, setPendingActive] = useState<Map<string, boolean>>(() => new Map());
   const [savingGroupIds, setSavingGroupIds] = useState<Set<string>>(() => new Set());
+  /** Cambios de categoría (nombre, oculta, eliminada) que se ven al tiro mientras la API responde. */
+  const [pendingCategories, setPendingCategories] = useState<Map<string, Partial<Category> | 'removed'>>(() => new Map());
   const catalog = catalogQuery.data ?? EMPTY;
   const visibleProducts = useMemo(() => catalog.products.filter((product) =>
     !product.archived && !removingIds.has(product.id)).map((product) => {
@@ -58,6 +60,38 @@ export function useCatalog() {
       void refresh(['carta', 'inventario', 'comandas']);
       return result;
     }, (cause) => { setError(errorText(cause)); void refresh(['carta']); return undefined; });
+  };
+
+  const categories = useMemo(() => catalog.categories.filter((c) => c.id !== PROMO_CATEGORY_ID).flatMap((c) => {
+    const pending = pendingCategories.get(c.id);
+    if (pending === 'removed') return [];
+    return [pending ? { ...c, ...pending } : c];
+  }), [catalog.categories, pendingCategories]);
+
+  /**
+   * Escritura de categoría optimista: se ve al tiro y el cambio se suelta recién cuando llega la
+   * carta nueva, para que no vuelva a aparecer lo de antes por un instante.
+   */
+  const categoryWrite = async <T,>(id: string, change: Partial<Category> | 'removed', request: () => Promise<T>) => {
+    setError(null);
+    setPendingCategories((current) => new Map(current).set(id, change));
+    await queryClient.cancelQueries({ queryKey: ['carta'] });
+    try {
+      const result = await request();
+      await queryClient.invalidateQueries({ queryKey: ['carta'] }).catch(() => undefined);
+      void refresh(['inventario', 'comandas']);
+      return result;
+    } catch (cause) {
+      setError(errorText(cause));
+      await queryClient.invalidateQueries({ queryKey: ['carta'] }).catch(() => undefined);
+      return undefined;
+    } finally {
+      setPendingCategories((current) => {
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      });
+    }
   };
 
   const countByCategory = useMemo(() => {
@@ -242,7 +276,7 @@ export function useCatalog() {
     error, dismissError: () => setError(null),
     /** Solo el dueño edita la carta; el barista la ve. */
     canEdit,
-    categories: catalog.categories.filter((c) => c.id !== PROMO_CATEGORY_ID),
+    categories,
     lines: catalog.lines,
     optionGroups: catalog.optionGroups,
     products: visibleProducts,
@@ -253,9 +287,10 @@ export function useCatalog() {
     productsOf,
     lineName: (id?: string) => catalog.lines.find((l) => l.id === id)?.name,
     addCategory: (name: string) => write(() => post<{ id: string }>('/carta/categorias', { name: name.trim() })).then((r) => r?.id),
-    updateCategory: (id: string, change: Partial<Omit<Category, 'id'>>) => write(() => patch(`/carta/categorias/${id}`, change)),
-    /** La categoría no se borra: se oculta, así las ventas pasadas conservan su origen. */
-    removeCategory: (id: string) => write(() => remove(`/carta/categorias/${id}`)),
+    updateCategory: (id: string, change: Partial<Omit<Category, 'id'>>) =>
+      categoryWrite(id, change, () => patch(`/carta/categorias/${id}`, change)),
+    /** Elimina la categoría con sus productos; la API archiva lo que tenga historial. */
+    removeCategory: (id: string) => categoryWrite(id, 'removed', () => remove(`/carta/categorias/${id}`)),
     saveProduct,
     /** Lo oculta al pulsar; si la API falla, lo muestra otra vez y presenta el error. */
     removeProduct,

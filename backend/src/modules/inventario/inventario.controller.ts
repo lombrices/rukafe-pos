@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 import { Roles, type AuthenticatedRequest } from '../../common/auth.guard.js';
 import { InventarioService } from './inventario.service.js';
+import { InvalidatesCarta } from '../carta/carta-cache.js';
 
 class CreateIngredientDto {
   @IsString() @IsNotEmpty() name!: string;
@@ -30,7 +31,8 @@ export class InventarioController {
   @Roles('dueno') @Post('insumos') create(@Body() body: CreateIngredientDto) { return this.inventory.create(body); }
   @Roles('dueno') @Patch('insumos/:id') update(@Param('id') id: string, @Body() body: UpdateIngredientDto) { return this.inventory.update(id, body); }
   /** Eliminar = desactivar: conserva lotes, movimientos y ventas; lo saca de las recetas. */
-  @Roles('dueno') @Delete('insumos/:id') remove(@Param('id', ParseUUIDPipe) id: string) { return this.inventory.deactivate(id); }
+  // Quitar un insumo lo saca de las recetas de la carta.
+  @Roles('dueno') @InvalidatesCarta() @Delete('insumos/:id') remove(@Param('id', ParseUUIDPipe) id: string) { return this.inventory.deactivate(id); }
   @Post('ajustes') adjust(@Body() body: AdjustmentDto, @Req() request: AuthenticatedRequest) {
     return this.inventory.adjust(body.ingredientId, body.quantity, body.reason, request.user.id);
   }
