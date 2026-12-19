@@ -4,6 +4,7 @@ import { Type } from 'class-transformer';
 import { ArrayMinSize, IsArray, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, Min, ValidateNested } from 'class-validator';
 import { Roles } from '../../common/auth.guard.js';
 import { PromocionesService } from './promociones.service.js';
+import { InvalidatesCarta } from '../carta/carta-cache.js';
 
 class ItemDto { @IsUUID() presentationId!: string; @IsInt() @Min(1) qty!: number; }
 class PromotionDto {
@@ -16,6 +17,7 @@ class PromotionDto {
 }
 
 @Roles('dueno')
+@InvalidatesCarta()
 @ApiTags('promociones')
 @Controller('promociones')
 export class PromocionesController {

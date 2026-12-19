@@ -3,7 +3,7 @@ import { Kysely, sql, type Selectable, type Transaction } from 'kysely';
 import { InjectDb } from '../../database/database.module.js';
 import type { Database } from '../../database/db.types.js';
 
-type CatalogSnapshot = {
+export type CatalogSnapshot = {
   categories: Selectable<Database['categoria']>[];
   lines: Selectable<Database['linea']>[];
   products: Selectable<Database['producto']>[];
@@ -32,8 +32,7 @@ export class CartaRepository {
         (SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.nombre), '[]'::jsonb) FROM linea t) AS lines,
         (SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.orden), '[]'::jsonb) FROM producto t) AS products,
         (SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.orden), '[]'::jsonb) FROM presentacion t) AS presentations,
-        (SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.vigente_desde), '[]'::jsonb) FROM precio t
-          WHERE t.vigente_desde <= ${new Date()}) AS prices,
+        (SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.vigente_desde), '[]'::jsonb) FROM precio t) AS prices,
         (SELECT coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) FROM receta_linea t) AS recipes,
         (SELECT coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) FROM grupo_opcion t) AS groups,
         (SELECT coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) FROM opcion t) AS options,

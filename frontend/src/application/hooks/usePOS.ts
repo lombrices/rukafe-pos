@@ -39,7 +39,17 @@ export function usePOS() {
   const client = useQueryClient();
   const refresh = useRefresh();
   const catalogQuery = useQuery({ queryKey: ['carta'], queryFn: getCatalog, refetchInterval: 30_000 });
-  const ordersQuery = useQuery({ queryKey: ['comandas'], queryFn: () => getOrders('abierta'), refetchInterval: 5000 });
+  /**
+   * Cambios de comanda en camino. Mientras haya alguno no se refresca de fondo: una lectura que
+   * salió antes del último toque lo pisaría y la línea saltaría hacia atrás y luego adelante.
+   */
+  const pendingOps = useRef(0);
+  /** Las escrituras de comanda van en fila, en el orden en que se tocaron. */
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  /** Id real de las líneas que se pintaron antes de que la API respondiera (clave de línea → id). */
+  const confirmedIds = useRef(new Map<string, string>());
+  const ordersQuery = useQuery({ queryKey: ['comandas'], queryFn: () => getOrders('abierta'),
+    refetchInterval: () => pendingOps.current > 0 ? false : 5000 });
   const tablesQuery = useQuery({ queryKey: ['mesas'], queryFn: getTables, refetchInterval: 15_000 });
   const ingredientsQuery = useQuery({ queryKey: ['inventario'], queryFn: getIngredients, refetchInterval: 10_000 });
   const catalog = catalogQuery.data ?? EMPTY_CATALOG;
@@ -100,9 +110,29 @@ export function usePOS() {
       : undefined;
   };
 
-  /** Actualiza la comanda en caché al tiro y luego confirma con la API. */
-  const setOrderCache = (fn: (orders: ApiOrder[]) => ApiOrder[]) =>
+  /** Actualiza la comanda en caché al tiro (descartando lecturas en camino) y luego confirma con la API. */
+  const setOrderCache = (fn: (orders: ApiOrder[]) => ApiOrder[]) => {
+    void client.cancelQueries({ queryKey: ['comandas'] });
     client.setQueryData<ApiOrder[]>(['comandas'], (current) => fn(current ?? []));
+  };
+
+  /**
+   * Pone una escritura de comanda en la fila. Al terminar la última se confirma con la API;
+   * mientras tanto, lo pintado al tiro se queda quieto.
+   */
+  const enqueue = (request: () => Promise<unknown>, onError: (error: unknown) => void) => {
+    pendingOps.current++;
+    const run = queue.current.then(request).catch(onError).finally(() => {
+      pendingOps.current--;
+      if (pendingOps.current === 0) {
+        confirmedIds.current.clear();
+        void client.invalidateQueries({ queryKey: ['comandas'] });
+        void client.invalidateQueries({ queryKey: ['inventario'] });
+      }
+    });
+    queue.current = run;
+    return run;
+  };
 
   /** Aviso de stock de lo que pediría una línea con la cantidad dada (texto vacío si alcanza). Una línea sin receta nunca falta. */
   const shortageOf = (productId: string, presentationId: string, optionIds?: string[], qty = 1) => {
@@ -129,31 +159,52 @@ export function usePOS() {
         : [...o.items, { id: `nuevo-${key}`, key, productId, presentationId, optionIds: optionIds ?? [], qty: delta }],
     }));
     const extra = allowShortage ? { allowShortage: true } : {};
-    const request = delta > 0
-      ? post(`/comandas/${active.id}/items`, { productId, presentationId, optionIds: optionIds ?? [], quantity: delta, ...extra })
-      : item && !item.id.startsWith('nuevo-') ? patch(`/comandas/${active.id}/items/${item.id}`, { quantity: Math.max(0, item.qty + delta) }) : Promise.resolve();
-    request.then(() => client.invalidateQueries({ queryKey: ['comandas'] }), (error) => {
+    const orderId = active.id;
+    // La cantidad final se calcula al tocar (ya incluye los toques anteriores aún en camino).
+    const quantity = Math.max(0, (item?.qty ?? 0) + delta);
+    enqueue(async () => {
+      if (delta > 0) {
+        const added = await post<{ id: string }>(`/comandas/${orderId}/items`,
+          { productId, presentationId, optionIds: optionIds ?? [], quantity: delta, ...extra });
+        if (added?.id) confirmedIds.current.set(key, added.id);
+        return;
+      }
+      // Quitar una línea recién agregada espera a que la API le dé su id (la fila lo garantiza).
+      const itemId = item && !item.id.startsWith('nuevo-') ? item.id : confirmedIds.current.get(key);
+      if (itemId) await patch(`/comandas/${orderId}/items/${itemId}`, { quantity });
+    }, (error) => {
       const missing = stockShortageOf(error);
       if (!missing) return fail(error);
-      void client.invalidateQueries({ queryKey: ['comandas'] });
       setShortage({ text: missing.message, retry: () => apply(productId, presentationId, delta, optionIds, true) });
-    }).then(() => client.invalidateQueries({ queryKey: ['inventario'] }));
+    });
   };
   /** Agregar revisa antes el stock en la API: si no alcanza avisa en vez de agregar. Quitar no revisa nada. */
   const change = (productId: string, presentationId: string, delta: number, optionIds?: string[]) =>
     apply(productId, presentationId, delta, optionIds);
 
+  /** Quita la comanda de la pantalla al tiro y la cancela en la API después de sus cambios en camino. */
+  const discard = (orderId: string) => {
+    setOrderCache((all) => all.filter((order) => order.id !== orderId));
+    void enqueue(async () => {
+      await remove(`/comandas/${orderId}`);
+      await refresh(['mesas']);
+    }, fail);
+  };
+
   /** Una comanda que quedó vacía se cierra sola al salir de ella, como en el prototipo. */
   const dropIfEmpty = (keep?: string | null) => {
-    if (active && active.id !== keep && active.items.length === 0) {
-      remove(`/comandas/${active.id}`).then(() => refresh(['comandas', 'mesas', 'inventario']), fail);
-    }
+    if (active && active.id !== keep && active.items.length === 0) discard(active.id);
   };
+
+  /** Evita abrir dos comandas con un doble toque. */
+  const opening = useRef(false);
 
   /** Abre la comanda de una mesa (con adultos y niños) o un pedido para llevar (con nombre). */
   const open = (table: number | null, opts: { name?: string; guests?: Guests } = {}) => {
     const existing = table != null ? orders.find((o) => o.table === table) : undefined;
     if (existing) return setActiveOrderId(existing.id);
+    if (opening.current) return;
+    opening.current = true;
     dropIfEmpty();
     setCategory(first);
     post<{ id: string }>('/comandas', table == null
@@ -166,7 +217,7 @@ export function usePOS() {
         setOrderCache((all) => all.some((order) => order.id === id) ? all : [...all, opened]);
         setActiveOrderId(id);
         void refresh(['comandas', 'mesas', 'inventario']);
-      }, fail);
+      }, fail).finally(() => { opening.current = false; });
   };
 
   const subtotal = active ? totalOf(active.id) : 0;
@@ -180,6 +231,8 @@ export function usePOS() {
     const required = requirementsFor(active.items, catalog, active.mode);
     setPaying(true);
     try {
+      // Lo último que se agregó o quitó tiene que estar guardado antes de cobrar.
+      await queue.current.catch(() => undefined);
       const charged = await chargeOrder(active.id, { tip, payments: split$.payments, document: documentType }, chargeKey.current.key);
       const byId = new Map(ingredients.map((i) => [i.id, i]));
       const result: CheckoutResult = { ok: true,
@@ -214,7 +267,7 @@ export function usePOS() {
     cancel: () => {
       if (!active) return;
       setActiveOrderId(null);
-      remove(`/comandas/${active.id}`).then(() => refresh(['comandas', 'mesas', 'inventario']), fail);
+      discard(active.id);
     },
     mode,
     products, availability, shortageOf, shortage,

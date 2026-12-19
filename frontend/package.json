@@ -6,8 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "pretypecheck": "npm run build -w @rukafe/domain",
     "typecheck": "tsc --noEmit",
     "lint": "eslint app src middleware.ts --ext .ts,.tsx",
+    "pretest": "npm run build -w @rukafe/domain",
     "test": "vitest run"
   },
   "dependencies": {

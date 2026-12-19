@@ -32,6 +32,7 @@ export type TipoMovimiento = "ajuste" | "anulacion" | "compra" | "merma" | "vent
 export type UnidadMedida = "g" | "ml" | "u";
 
 export interface Categoria {
+  archivada_en: Timestamp | null;
   id: Generated<string>;
   nombre: string;
   oculta: Generated<boolean>;

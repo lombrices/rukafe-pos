@@ -51,6 +51,46 @@ test('eliminar producto lo archiva sin borrar sus presentaciones ni permitir rea
     } finally { await db.destroy(); }
   });
 
+test('eliminar categoría borra los productos sin historial y archiva los que tienen',
+  integration, async () => {
+    const { db, carta: read, cartaWrite: write } = services();
+    try {
+      const suffix = crypto.randomUUID().slice(0, 8);
+      const draft = (name: string, categoryId: string) => ({ name, categoryId, seasonal: false, active: true,
+        optionGroupIds: [], presentations: [{ name: 'Unidad', prices: { servir: 1000 }, recipe: { servir: [] } }] });
+      // Categoría vacía o con productos nunca usados: desaparece de la base.
+      const empty = await write.createCategory(`Vacía ${suffix}`);
+      const unused = await write.saveProduct(draft(`Sin uso ${suffix}`, empty.id));
+      await write.deleteCategory(empty.id);
+      assert.equal(await db.selectFrom('categoria').select('id').where('id', '=', empty.id).executeTakeFirst(), undefined);
+      assert.equal(await db.selectFrom('producto').select('id').where('id', '=', unused.id).executeTakeFirst(), undefined);
+
+      // Un producto con historial (estuvo en una promoción ya apagada) se archiva y la categoría queda archivada.
+      const name = `Con historial ${suffix}`;
+      const category = await write.createCategory(name);
+      const fresh = await write.saveProduct(draft(`Nuevo ${suffix}`, category.id));
+      const used = await write.saveProduct(draft(`Usado ${suffix}`, category.id));
+      const presentation = (await read.getCarta()).products.find((row) => row.id === used.id)!.presentations[0];
+      const promo = await db.insertInto('promocion').values({ nombre: `Promo ${suffix}`, monto: 500, activa: false })
+        .returning('id').executeTakeFirstOrThrow();
+      await db.insertInto('promocion_item').values({ promocion_id: promo.id, presentacion_id: presentation.id, cantidad: 1 }).execute();
+      await write.deleteCategory(category.id);
+      const after = await read.getCarta();
+      assert.ok(!after.categories.some((row) => row.id === category.id));
+      assert.equal(await db.selectFrom('producto').select('id').where('id', '=', fresh.id).executeTakeFirst(), undefined);
+      const stored = await db.selectFrom('producto').select(['activo', 'archivado_en']).where('id', '=', used.id).executeTakeFirstOrThrow();
+      assert.equal(stored.activo, false);
+      assert.ok(stored.archivado_en);
+      await assert.rejects(() => write.deleteCategory(category.id), { name: 'NotFoundException' });
+      // Crear otra con el mismo nombre recupera la archivada, vacía.
+      const again = await write.createCategory(name);
+      assert.equal(again.id, category.id);
+      assert.ok((await read.getCarta()).categories.some((row) => row.id === category.id));
+      assert.ok(!(await read.getCarta()).products.some((row) => row.categoryId === category.id && !row.archived));
+      await db.deleteFrom('promocion').where('id', '=', promo.id).execute();
+    } finally { await db.destroy(); }
+  });
+
 test('guardar adicionales en lote devuelve el grupo con sus ids y reutiliza el nombre de uno quitado',
   integration, async () => {
     const { db, carta, inventory, groups } = services();

@@ -4,6 +4,7 @@ import { Type } from 'class-transformer';
 import { ArrayMinSize, IsArray, IsBoolean, IsDefined, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
 import { Roles } from '../../common/auth.guard.js';
 import { CartaWriteService } from './carta-write.service.js';
+import { InvalidatesCarta } from './carta-cache.js';
 
 class CategoryDto { @IsString() @IsNotEmpty() name!: string; }
 class CategoryPatchDto {
@@ -38,6 +39,7 @@ class ProductDto {
 }
 
 @Roles('dueno')
+@InvalidatesCarta()
 @ApiTags('carta')
 @Controller('carta')
 export class CartaWriteController {
@@ -46,7 +48,7 @@ export class CartaWriteController {
   @Patch('categorias/:id') updateCategory(@Param('id') id: string, @Body() body: CategoryPatchDto) {
     return this.write.updateCategory(id, body);
   }
-  @Delete('categorias/:id') hideCategory(@Param('id') id: string) { return this.write.hideCategory(id); }
+  @Delete('categorias/:id') deleteCategory(@Param('id') id: string) { return this.write.deleteCategory(id); }
   @Post('productos') createProduct(@Body() body: ProductDto) { return this.write.saveProduct(body); }
   @Patch('productos/:id') updateProduct(@Param('id') id: string, @Body() body: ProductDto) {
     return this.write.saveProduct({ ...body, id });

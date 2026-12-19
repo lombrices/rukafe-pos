@@ -9,7 +9,7 @@ import { addDays, daysBetween, fmtDay, parseYmd, ymd } from '@rukafe/domain/rule
 import { ingredientUsage } from '@rukafe/domain/rules/catalog';
 import { EXPIRY_WARNING_DAYS, fmtQty } from '@rukafe/domain/rules/inventory';
 import { clp } from '@rukafe/domain/rules/pricing';
-import { cx, ErrorBanner, GhostButton, LoadState, PrimaryButton, ScreenHeader, Segmented, Sheet, Switch } from '../components/ui';
+import { cx, ErrorBanner, GhostButton, LoadState, PrimaryButton, ScreenHeader, Segmented, Sheet, Spinner, Switch, useBusy } from '../components/ui';
 
 type Item = ReturnType<typeof useInventory>['items'][number];
 
@@ -334,12 +334,13 @@ function AdjustSheet({ items, onClose, onSave }: {
   const q = Number(qty.replace(',', '.')) || 0;
   const tooMuch = kind === 'merma' && !!item && q > item.stock;
   const valid = !!item && q > 0 && !tooMuch && reason.trim().length > 0;
-  const save = async () => {
+  const [saving, run] = useBusy();
+  const save = () => run(async () => {
     if (await onSave({ ingredientId, quantity: kind === 'merma' ? -q : q, reason: reason.trim() })) onClose();
-  };
+  });
   return (
     <Sheet open onClose={onClose} title="Merma o ajuste"
-      footer={<PrimaryButton className="w-full" disabled={!valid} onClick={save}>Guardar {kind}</PrimaryButton>}>
+      footer={<PrimaryButton className="w-full" disabled={!valid} loading={saving} loadingText="Guardando…" onClick={save}>Guardar {kind}</PrimaryButton>}>
       <div className="space-y-4">
         <Segmented<'merma' | 'ajuste'> value={kind} onChange={setKind}
           options={[{ value: 'merma', label: 'Merma (sale)' }, { value: 'ajuste', label: 'Ajuste (entra)' }]} />
@@ -378,14 +379,15 @@ function IngredientSheet({ item, onClose, onCreate, onUpdate, onDelete }: {
   const [perishable, setPerishable] = useState(item?.perishable ?? false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const valid = name.trim().length > 0 && Number(minStock) >= 0 && minStock !== '';
-  const save = async () => {
+  const [saving, run] = useBusy();
+  const save = () => run(async () => {
     const body = { name: name.trim(), minStock: Number(minStock), perishable };
     const ok = item ? await onUpdate?.(item.id, body) : await onCreate?.({ ...body, unit });
     if (ok) onClose();
-  };
+  });
   if (item && onDelete && confirmDelete) {
     return <DeleteIngredientSheet item={item} onCancel={() => setConfirmDelete(false)}
-      onConfirm={async () => { if (await onDelete(item.id)) onClose(); }} />;
+      deleting={saving} onConfirm={() => run(async () => { if (await onDelete(item.id)) onClose(); })} />;
   }
   return (
     <Sheet open onClose={onClose} title={item ? `Editar ${item.name}` : 'Nuevo insumo'}
@@ -396,7 +398,7 @@ function IngredientSheet({ item, onClose, onCreate, onUpdate, onDelete }: {
               <Trash2 size={20} /> Eliminar insumo
             </button>
           )}
-          <PrimaryButton className="flex-1" disabled={!valid} onClick={save}>{item ? 'Guardar cambios' : 'Crear insumo'}</PrimaryButton>
+          <PrimaryButton className="flex-1" disabled={!valid} loading={saving} loadingText="Guardando…" onClick={save}>{item ? 'Guardar cambios' : 'Crear insumo'}</PrimaryButton>
         </div>
       }>
       <div className="space-y-4">
@@ -429,7 +431,7 @@ function IngredientSheet({ item, onClose, onCreate, onUpdate, onDelete }: {
 }
 
 /** Confirmación antes de eliminar: avisa qué recetas lo usan y cuánto stock queda. */
-function DeleteIngredientSheet({ item, onCancel, onConfirm }: { item: Item; onCancel: () => void; onConfirm: () => void }) {
+function DeleteIngredientSheet({ item, onCancel, onConfirm, deleting }: { item: Item; onCancel: () => void; onConfirm: () => void; deleting?: boolean }) {
   const catalog = useQuery({ queryKey: ['carta'], queryFn: getCatalog });
   const usage = catalog.data ? ingredientUsage(catalog.data, item.id) : null;
   const used = usage ? [...usage.products, ...usage.options.map((o) => `${o} (adicional)`)] : [];
@@ -438,15 +440,17 @@ function DeleteIngredientSheet({ item, onCancel, onConfirm }: { item: Item; onCa
       footer={
         <div className="flex gap-2">
           <GhostButton className="flex-1 min-h-[52px]" onClick={onCancel}>Cancelar</GhostButton>
-          <button disabled={!usage} onClick={onConfirm}
-            className="flex-1 min-h-[52px] rounded-2xl bg-tomato text-white font-bold hover:bg-tomato-600 disabled:opacity-50">Eliminar</button>
+          <button disabled={!usage || deleting} aria-busy={deleting || undefined} onClick={onConfirm}
+            className="flex-1 min-h-[52px] rounded-2xl bg-tomato text-white font-bold hover:bg-tomato-600 disabled:opacity-50 flex items-center justify-center gap-2">
+            {deleting ? <><Spinner size={18} /> Eliminando…</> : 'Eliminar'}
+          </button>
         </div>
       }
     >
       <div className="space-y-3">
         <p>Deja de aparecer en Inventario, en las compras y en las recetas. Las compras, movimientos y ventas pasadas no cambian.</p>
         {item.stock > 0 && <p className="text-muted">Todavía quedan {fmtQty(item.stock, item.unit)}; ya no se van a contar.</p>}
-        {catalog.isPending && <p className="text-sm text-muted">Revisando las recetas…</p>}
+        {catalog.isPending && <p className="text-sm text-muted flex items-center gap-2"><Spinner size={16} /> Revisando las recetas…</p>}
         {catalog.error && <p className="text-sm text-tomato">No se pudieron revisar las recetas. Cierra e inténtalo de nuevo.</p>}
         {used.length > 0 && (
           <div className="rounded-xl bg-tomato-soft text-tomato p-3">
@@ -465,7 +469,7 @@ function Movements({ item }: { item: Item }) {
   return (
     <div>
       <div className="text-sm font-semibold mb-2 flex items-center gap-1.5"><History size={16} /> Últimos movimientos</div>
-      {query.isPending && <p className="text-sm text-muted">Cargando…</p>}
+      {query.isPending && <p className="text-sm text-muted flex items-center gap-2 mb-2"><Spinner size={16} /> Cargando movimientos…</p>}
       {query.data?.length === 0 && <p className="text-sm text-muted">Sin movimientos todavía.</p>}
       <ul className="divide-y divide-line rounded-xl bg-sunk px-3">
         {query.data?.slice(0, 30).map((m) => (

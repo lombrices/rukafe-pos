@@ -14,8 +14,8 @@ export class CartaWriteService {
     if (!result) throw new NotFoundException('Categoría no encontrada');
     return result;
   }
-  async hideCategory(id: string) {
-    const result = await this.repo.disableCategory(id);
+  async deleteCategory(id: string) {
+    const result = await this.repo.deleteCategory(id);
     if (!result) throw new NotFoundException('Categoría no encontrada');
     return result;
   }

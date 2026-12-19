@@ -21,6 +21,12 @@ async function main() {
     const guestsSql = readFileSync(resolve(import.meta.dirname, '../src/database/migrations/003_comanda_guests_and_sale_document.sql'), 'utf8');
     await db.query(guestsSql);
     console.log('Esquema 003 comprobado');
+    const categoriesSql = readFileSync(resolve(import.meta.dirname, '../src/database/migrations/004_archive_categories.sql'), 'utf8');
+    await db.query(categoriesSql);
+    console.log('Esquema 004 comprobado');
+    const notifySql = readFileSync(resolve(import.meta.dirname, '../src/database/migrations/005_notify_carta_changes.sql'), 'utf8');
+    await db.query(notifySql);
+    console.log('Esquema 005 comprobado');
   } finally { await db.end(); }
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

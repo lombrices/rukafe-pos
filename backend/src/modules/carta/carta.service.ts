@@ -1,20 +1,23 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import type { CatalogResponse } from '@rukafe/domain/api';
 import type { Category, Line, OptionGroup, Presentation, Product, RecipeLine } from '@rukafe/domain/types';
 import { weekdayMon0 } from '@rukafe/domain/rules/dates';
 import type { Transaction } from 'kysely';
 import type { Database } from '../../database/db.types.js';
+import { CartaCache } from './carta-cache.js';
 import { CartaRepository } from './carta.repository.js';
 
 @Injectable()
 export class CartaService {
-  constructor(private readonly repo: CartaRepository) {}
+  constructor(private readonly repo: CartaRepository, @Optional() private readonly cache?: CartaCache) {}
 
+  /** Dentro de una transacción (cobro) se lee siempre de la base; fuera, de la copia en memoria. */
   async getCarta(now = new Date(), tx?: Transaction<Database>): Promise<CatalogResponse> {
-    const rows = await this.repo.snapshot(tx);
+    const rows = tx || !this.cache ? await this.repo.snapshot(tx) : await this.cache.get(() => this.repo.snapshot());
     const categories: Category[] = [
       { id: 'promociones', name: 'Promociones' },
-      ...rows.categories.filter((category) => category.nombre !== 'Promociones')
+      // Las eliminadas con historial no vuelven a Carta ni a Vender.
+      ...rows.categories.filter((category) => category.nombre !== 'Promociones' && !category.archivada_en)
         .map((category) => ({ id: category.id, name: category.nombre, hidden: category.oculta })),
     ];
     const lines: Line[] = rows.lines.map((line) => ({ id: line.id, name: line.nombre }));
@@ -27,7 +30,10 @@ export class CartaService {
       })),
     }));
     const prices = new Map<string, Presentation['prices']>();
+    // La copia en memoria trae todos los precios: aquí se queda con los vigentes a `now`.
+    const nowMs = now.getTime();
     for (const row of rows.prices) {
+      if (new Date(row.vigente_desde).getTime() > nowMs) continue;
       const current = prices.get(row.presentacion_id) ?? {};
       if (row.disponible) current[row.modalidad] = row.monto;
       else delete current[row.modalidad];

@@ -51,9 +51,8 @@ export function DashboardScreen() {
                 { value: 'fechas', label: <><CalendarDays size={16} />Fechas</> },
               ]}
             />
-            <GhostButton onClick={d.exportSales} disabled={d.exporting} title="Descargar las ventas del período (CSV para Excel)">
-              <Download size={18} />
-              {d.exporting ? 'Exportando…' : 'Exportar'}
+            <GhostButton onClick={d.exportSales} loading={d.exporting} loadingText="Exportando…" title="Descargar las ventas del período (CSV para Excel)">
+              <Download size={18} /> Exportar
             </GhostButton>
           </>
         }

@@ -7,6 +7,9 @@ const config: NextConfig = {
     config.resolve.alias = {
       ...config.resolve.alias,
       '@rukafe/domain/rules': resolve(process.cwd(), '../packages/domain/src/rules'),
+      // Igual que rules: usar el fuente TS y no el dist CommonJS, que rompe con Fast Refresh.
+      '@rukafe/domain/api$': resolve(process.cwd(), '../packages/domain/src/api.ts'),
+      '@rukafe/domain/types$': resolve(process.cwd(), '../packages/domain/src/types.ts'),
     };
     return config;
   },

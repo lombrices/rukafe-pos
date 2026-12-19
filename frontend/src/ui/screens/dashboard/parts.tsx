@@ -4,7 +4,7 @@ import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import type { TooltipProps } from 'recharts';
 import { delta } from '@rukafe/domain/rules/periods';
 import { clp } from '@rukafe/domain/rules/pricing';
-import { cx, LoadState } from '../../components/ui';
+import { cx, LoadState, Skeleton, Spinner } from '../../components/ui';
 
 export const COPPER = '#C86D51';
 export const GREEN = '#4f8a78';
@@ -97,6 +97,21 @@ export function BarList({ rows, empty, highlightFirst }: {
 
 /** Estado de carga o error de una pestaña; si hay datos, los muestra. */
 export function Loaded<T>({ query, children }: { query: { data?: T; isPending: boolean; error: unknown }; children: (data: T) => ReactNode }) {
-  if (query.data === undefined) return <LoadState loading={query.isPending} error={query.error} />;
+  if (query.data === undefined) {
+    if (!query.isPending) return <LoadState loading={false} error={query.error} />;
+    // Con la forma de la pestaña: cifras arriba y gráficos abajo.
+    return (
+      <div role="status" className="space-y-4">
+        <span className="flex items-center gap-2 text-sm text-muted"><Spinner size={16} /> Calculando el período…</span>
+        <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-24" />)}
+        </div>
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <Skeleton className="h-64" />
+          <Skeleton className="h-64" />
+        </div>
+      </div>
+    );
+  }
   return <>{children(query.data)}</>;
 }
