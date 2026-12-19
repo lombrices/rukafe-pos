@@ -100,8 +100,28 @@ export function SellScreen({ go }: { go: (s: 'inventario' | 'dashboard') => void
           <Counter label="Niños" value={guests.children} min={0} onChange={(children) => setGuests((g) => ({ ...g, children }))} />
         </div>
       </Sheet>
+      <ShortageSheet pos={pos} />
       <ResultSheet pos={pos} go={go} />
     </>
+  );
+}
+
+/** Aviso cuando la API dice que no alcanza el stock: se puede cancelar o agregar igual. */
+function ShortageSheet({ pos }: { pos: POS }) {
+  return (
+    <Sheet
+      open={pos.shortage != null}
+      onClose={pos.dismissShortage}
+      title="No alcanza el stock"
+      footer={
+        <div className="grid grid-cols-2 gap-2">
+          <GhostButton className="min-h-[52px]" onClick={pos.dismissShortage}>Cancelar</GhostButton>
+          <PrimaryButton onClick={pos.confirmShortage}><Plus size={20} /> Agregar igual</PrimaryButton>
+        </div>
+      }
+    >
+      <p className="pb-2 text-muted">{pos.shortage?.text}. ¿Quieres agregarlo a la comanda de todos modos?</p>
+    </Sheet>
   );
 }
 
@@ -256,14 +276,14 @@ function TablesView({ pos, tapTable }: { pos: POS; tapTable: (n: number) => void
 
 // ——— Comanda activa ———
 
-function Stepper({ qty, onMinus, onPlus, canPlus, label, dark }: { qty: number; onMinus: () => void; onPlus: () => void; canPlus: boolean; label: string; dark?: boolean }) {
+function Stepper({ qty, onMinus, onPlus, label, dark }: { qty: number; onMinus: () => void; onPlus: () => void; label: string; dark?: boolean }) {
   return (
     <div className="flex items-center gap-1">
       <button aria-label={`Quitar ${label}`} disabled={qty <= 0} onClick={onMinus}
         className={cx('h-11 w-11 grid place-items-center rounded-xl disabled:opacity-30 active:scale-95', dark ? 'bg-white/10 text-white' : 'bg-sunk')}><Minus size={18} /></button>
       <span className={cx('w-8 text-center text-lg font-bold tnum', qty === 0 && !dark && 'text-muted')}>{qty}</span>
-      <button aria-label={`Agregar ${label}`} disabled={!canPlus} onClick={onPlus}
-        className={cx('h-11 w-11 grid place-items-center rounded-xl disabled:opacity-30 active:scale-95', dark ? 'bg-white/10 text-white' : 'bg-forest text-white')}><Plus size={18} /></button>
+      <button aria-label={`Agregar ${label}`} onClick={onPlus}
+        className={cx('h-11 w-11 grid place-items-center rounded-xl active:scale-95', dark ? 'bg-white/10 text-white' : 'bg-forest text-white')}><Plus size={18} /></button>
     </div>
   );
 }
@@ -294,7 +314,7 @@ function ProductCard({ p, pos, onPick }: { p: Product; pos: POS; onPick: (p: Pro
     const sizes = pres.length > 1 || pos.mode === 'llevar' ? pres.map((v) => v.name).join(' · ') : null;
     const extras = p.optionGroupIds.map((g) => pos.optionGroups.find((x) => x.id === g)?.name).filter(Boolean).join(', ');
     return (
-      <button disabled={outAll} onClick={() => onPick(p)} className={cx(shell, 'active:scale-[.99] hover:border-copper/60 disabled:cursor-not-allowed')}>
+      <button onClick={() => onPick(p)} className={cx(shell, 'active:scale-[.99] hover:border-copper/60')}>
         {head}
         <div className="mt-auto flex items-end justify-between gap-2">
           <div className="min-w-0">
@@ -334,7 +354,7 @@ function ProductCard({ p, pos, onPick }: { p: Product; pos: POS; onPick: (p: Pro
           <div className="text-lg font-bold tnum">{clp(prices[0])}</div>
           {left <= 5 && <div className={cx('text-[12px] font-semibold', left <= 0 ? 'text-tomato' : 'text-honey')}>{left <= 0 ? (q > 0 ? 'No queda más' : 'Agotado') : `Quedan ${left}`}</div>}
         </div>
-        <Stepper qty={q} label={p.name} canPlus={left > 0}
+        <Stepper qty={q} label={p.name}
           onMinus={() => pos.change(p.id, v.id, -1)} onPlus={() => pos.change(p.id, v.id, 1)} />
       </div>
     </div>
@@ -367,8 +387,8 @@ function PickSheet({ p, pos, onClose }: { p: Product | null; pos: POS; onClose: 
   };
   const missing = groups.filter((g) => picked.filter((id) => g.options.some((o) => o.id === id)).length < g.min);
   const price = presId ? pos.priceOf(p.id, presId, picked)?.price ?? 0 : 0;
-  const left = presId ? pos.availability(p.id, presId, picked) : 0;
-  const ok = !!presId && missing.length === 0 && left >= qty;
+  const warning = presId ? pos.shortageOf(p.id, presId, picked, qty) : '';
+  const ok = !!presId && missing.length === 0;
   const add = () => {
     if (!ok) return;
     pos.change(p.id, presId, qty, picked.length ? [...picked].sort() : undefined);
@@ -388,8 +408,9 @@ function PickSheet({ p, pos, onClose }: { p: Product | null; pos: POS; onClose: 
               {pres.map((v) => {
                 const out = pos.availability(p.id, v.id) <= 0;
                 return (
-                  <button key={v.id} disabled={out} onClick={() => setPresId(v.id)}
-                    className={cx('min-h-[64px] rounded-2xl border-2 px-3 py-2 text-left transition disabled:opacity-40',
+                  <button key={v.id} onClick={() => setPresId(v.id)}
+                    className={cx('min-h-[64px] rounded-2xl border-2 px-3 py-2 text-left transition',
+                      out && 'opacity-60',
                       presId === v.id ? 'border-forest bg-forest text-white' : 'border-line bg-card hover:border-forest/40')}>
                     <div className="font-semibold">{v.name}</div>
                     <div className={cx('text-sm tnum', presId === v.id ? 'text-forest-100' : 'text-muted')}>{out ? 'Agotado' : clp(pos.priceOf(p.id, v.id)!.price)}</div>
@@ -421,10 +442,11 @@ function PickSheet({ p, pos, onClose }: { p: Product | null; pos: POS; onClose: 
             </div>
           </section>
         ))}
+        {warning && <p role="status" className="rounded-xl bg-honey/15 px-3 py-2 text-sm font-semibold text-ink">{warning}</p>}
         <div className="flex items-center justify-between gap-3 pt-1">
-          <Stepper qty={qty} label={p.name} canPlus={left > qty} onMinus={() => setQty(Math.max(1, qty - 1))} onPlus={() => setQty(qty + 1)} />
+          <Stepper qty={qty} label={p.name} onMinus={() => setQty(Math.max(1, qty - 1))} onPlus={() => setQty(qty + 1)} />
           <PrimaryButton onClick={add} disabled={!ok} className="flex-1">
-            {missing.length > 0 ? `Elige ${missing[0].name.toLowerCase()}` : left < qty ? 'No alcanza el stock' : `Agregar · ${clp(price * qty)}`}
+            {missing.length > 0 ? `Elige ${missing[0].name.toLowerCase()}` : warning ? 'Agregar igual' : `Agregar · ${clp(price * qty)}`}
           </PrimaryButton>
         </div>
       </div>
@@ -686,7 +708,7 @@ function OrderPanel({ pos, embedded, onDone }: { pos: POS; embedded?: boolean; o
                       {detail && `${detail} · `}{clp(pr.price * item.qty)}
                     </div>
                   </div>
-                  <Stepper dark qty={item.qty} label={product?.name ?? ''} canPlus={pos.availability(item.productId, item.presentationId, item.optionIds) > 0}
+                  <Stepper dark qty={item.qty} label={product?.name ?? ''}
                     onMinus={() => pos.change(item.productId, item.presentationId, -1, item.optionIds)} onPlus={() => pos.change(item.productId, item.presentationId, 1, item.optionIds)} />
                 </li>
               );

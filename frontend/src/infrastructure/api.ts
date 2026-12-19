@@ -2,24 +2,33 @@
 // contrato que usan los services del backend: si cambia, falla el typecheck de ambos lados.
 import type {
   AdjustmentRequest, ApiIngredient, ApiMovement, ApiOrder, ApiPromotion, ApiPurchase, ApiSale, ApiTable,
-  CatalogResponse, ChargeRequest, ChargeResult, CurrentUser, DashboardProducts, DashboardSummary, OrderState,
+  CatalogResponse, ChargeRequest, StockShortageError, ChargeResult, CurrentUser, DashboardProducts, DashboardSummary, OrderState,
 } from '@rukafe/domain/api';
+import { STOCK_SHORTAGE } from '@rukafe/domain/api';
 import type { OptionGroup, Unit } from '@rukafe/domain/types';
 
 export type { ApiIngredient, ApiOrder, CatalogResponse };
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  constructor(message: string, readonly status: number, readonly body?: unknown) { super(message); }
 }
+
+/** El 409 de stock al agregar a una comanda, o null si el error es otro. */
+export const stockShortageOf = (error: unknown): StockShortageError | null => {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const body = error.body as Partial<StockShortageError> | undefined;
+  return body?.code === STOCK_SHORTAGE && Array.isArray(body.shortages) ? body as StockShortageError : null;
+};
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1${path}`, { credentials: 'include', cache: 'no-store',
     ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } });
   if (!response.ok) {
     let message = `Error ${response.status}`;
-    try { const body = await response.json(); message = Array.isArray(body.message) ? body.message.join(', ') : body.message ?? message; }
+    let body: unknown;
+    try { body = await response.json(); message = Array.isArray((body as { message?: unknown }).message) ? (body as { message: string[] }).message.join(', ') : (body as { message?: string }).message ?? message; }
     catch { /* Respuesta sin JSON. */ }
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, body);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
