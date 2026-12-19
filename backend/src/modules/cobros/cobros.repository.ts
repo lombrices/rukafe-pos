@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Kysely, type Transaction } from 'kysely';
 import { InjectDb } from '../../database/database.module.js';
 import type { Database } from '../../database/db.types.js';
+import type { DocumentType } from '@rukafe/domain/types';
 
 @Injectable()
 export class CobrosRepository {
@@ -18,10 +19,10 @@ export class CobrosRepository {
     return tx.selectFrom('mesa').select('numero').where('id', '=', id).executeTakeFirst();
   }
   insertSale(tx: Transaction<Database>, data: { orderId: string; mode: 'servir' | 'llevar'; label: string;
-    subtotal: number; tip: number; total: number; userId: string; key: string }) {
+    subtotal: number; tip: number; total: number; document: DocumentType; userId: string; key: string }) {
     return tx.insertInto('venta').values({ comanda_id: data.orderId, modalidad: data.mode,
       etiqueta: data.label, subtotal: data.subtotal, propina: data.tip, total: data.total,
-      usuario_id: data.userId, clave_idempotencia: data.key }).returningAll().executeTakeFirstOrThrow();
+      tipo_documento: data.document, usuario_id: data.userId, clave_idempotencia: data.key }).returningAll().executeTakeFirstOrThrow();
   }
   async insertDetail(tx: Transaction<Database>, data: { saleId: string; productId: string; presentationId: string | null;
     promotionId: string | null; name: string; presentationName: string | null; quantity: number;

@@ -1,7 +1,7 @@
 // Contrato de la API REST (/api/v1). Lo usan los services de NestJS como tipo de retorno
 // y el cliente del frontend como tipo de respuesta: un cambio de contrato rompe el typecheck
 // de ambos lados en vez de fallar en producción.
-import type { Category, Ingredient, Line, Mode, OpenOrder, OptionGroup, PaymentMethod, Product, Sale } from './types';
+import type { Category, DocumentType, Ingredient, Line, Mode, OpenOrder, OptionGroup, PaymentMethod, Product, Sale } from './types';
 
 export type Role = 'dueno' | 'barista';
 export interface CurrentUser { id: string; nombre: string; email: string; rol: Role }
@@ -25,10 +25,11 @@ export interface ApiOrder extends Omit<OpenOrder, 'items'> {
 export interface ApiTable { id: string; numero: number; activa: boolean; comandaId: string | null }
 
 export interface Payment { medio: PaymentMethod; monto: number }
-export interface ChargeRequest { tip: number; payments: Payment[] }
+/** `document` es opcional en el contrato: si no viene, la venta queda como boleta. */
+export interface ChargeRequest { tip: number; payments: Payment[]; document?: DocumentType }
 export interface ChargeResult { saleId: string; numero: number; total: number; changedIngredients: string[]; missingIngredients: string[] }
 
-export interface ApiSale extends Sale { numero: number; payments: Payment[] }
+export interface ApiSale extends Sale { numero: number; payments: Payment[]; document: DocumentType }
 export interface SaleDetail extends ApiSale { state: 'valida' | 'anulada' }
 
 export interface ApiIngredient extends Ingredient { active: boolean }

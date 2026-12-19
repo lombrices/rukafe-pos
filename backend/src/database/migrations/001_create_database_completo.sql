@@ -7,6 +7,7 @@ CREATE TYPE unidad_medida AS ENUM ('g', 'ml', 'u');
 CREATE TYPE estado_comanda AS ENUM ('abierta', 'cobrada', 'anulada');
 CREATE TYPE estado_venta AS ENUM ('valida', 'anulada');
 CREATE TYPE medio_pago AS ENUM ('efectivo', 'tarjeta', 'transferencia');
+CREATE TYPE tipo_documento AS ENUM ('boleta', 'factura');
 CREATE TYPE tipo_movimiento AS ENUM ('compra', 'venta', 'ajuste', 'merma', 'anulacion');
 
 CREATE TABLE usuario (
@@ -114,6 +115,7 @@ CREATE TABLE venta (
   comanda_id uuid NOT NULL UNIQUE REFERENCES comanda(id), modalidad modalidad NOT NULL,
   etiqueta text NOT NULL, subtotal integer NOT NULL CHECK (subtotal >= 0),
   propina integer NOT NULL DEFAULT 0 CHECK (propina >= 0), total integer NOT NULL,
+  tipo_documento tipo_documento NOT NULL DEFAULT 'boleta',
   estado estado_venta NOT NULL DEFAULT 'valida', vendida_en timestamptz NOT NULL DEFAULT now(),
   usuario_id uuid NOT NULL REFERENCES usuario(id), clave_idempotencia uuid NOT NULL UNIQUE,
   CONSTRAINT venta_total CHECK (total = subtotal + propina)
