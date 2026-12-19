@@ -4,6 +4,11 @@ import { InjectDb } from '../../database/database.module.js';
 import type { Database } from '../../database/db.types.js';
 import type { DocumentType } from '@rukafe/domain/types';
 
+/** Ventas que devuelve /ventas si no se pide un límite. */
+export const SALES_LIMIT = 1000;
+/** Máximo que se puede pedir (exportar un mes completo). */
+export const SALES_MAX_LIMIT = 10_000;
+
 @Injectable()
 export class CobrosRepository {
   constructor(@InjectDb() private readonly db: Kysely<Database>) {}
@@ -42,9 +47,9 @@ export class CobrosRepository {
   markCancelled(tx: Transaction<Database>, id: string) {
     return tx.updateTable('venta').set({ estado: 'anulada' }).where('id', '=', id).execute();
   }
-  async list(from?: Date, to?: Date) {
+  async list(from?: Date, to?: Date, limit = SALES_LIMIT) {
     let query = this.db.selectFrom('venta').selectAll().where('estado', '=', 'valida')
-      .orderBy('vendida_en', 'desc').limit(1000);
+      .orderBy('vendida_en', 'desc').limit(limit);
     if (from) query = query.where('vendida_en', '>=', from);
     if (to) query = query.where('vendida_en', '<', to);
     return this.withDetails(await query.execute());

@@ -1,7 +1,7 @@
 // Contrato de la API REST (/api/v1). Lo usan los services de NestJS como tipo de retorno
 // y el cliente del frontend como tipo de respuesta: un cambio de contrato rompe el typecheck
 // de ambos lados en vez de fallar en producción.
-import type { Category, DocumentType, Ingredient, Line, Mode, OpenOrder, OptionGroup, PaymentMethod, Product, Sale } from './types';
+import type { Category, DocumentType, Ingredient, Line, Mode, OpenOrder, OptionGroup, PaymentMethod, Product, Sale, Unit } from './types';
 
 export type Role = 'dueno' | 'barista';
 export interface CurrentUser { id: string; nombre: string; email: string; rol: Role }
@@ -56,12 +56,53 @@ export interface ApiPromotion {
   items: Array<{ presentationId: string; qty: number }>; weekdays: number[];
 }
 
-export interface DashboardSummary {
-  from: string; to: string; revenue: number; tips: number; tickets: number; avgTicket: number;
-  margin: number; marginPct: number; llevarShare: number; payments: Partial<Record<PaymentMethod, number>>;
+/** Cifras de venta de un rango. Solo ventas válidas (no anuladas). */
+export interface DashboardKpis {
+  revenue: number; tickets: number; avgTicket: number; tips: number;
+  margin: number; marginPct: number;
+  /** Venta de mesas dividida por adultos + niños; null si no hubo ventas para servir. */
+  perPerson: number | null; people: number;
+  modes: Record<Mode, { tickets: number; revenue: number }>;
 }
-export interface ProductMetric { productId: string; name: string; units: number; revenue: number }
-export interface LineMetric { lineId: string | null; name: string; units: number; revenue: number; margin: number }
-export interface DashboardProducts { products: ProductMetric[]; lines: LineMetric[] }
+/** Pestaña Resumen. Fechas locales de Chile (YYYY-MM-DD), inclusivas. */
+export interface DashboardOverview {
+  from: string; to: string; compareFrom: string; compareTo: string;
+  current: DashboardKpis; previous: DashboardKpis;
+  star: { name: string; units: number } | null;
+  byHour: Array<{ hour: number; revenue: number }>;
+  /** Promedio por día de la semana (0 = lunes) en las 4 semanas que terminan en `weekdayTo`. */
+  byWeekday: Array<{ weekday: number; avg: number }>;
+  weekdayFrom: string; weekdayTo: string;
+  /** Día con menor promedio entre los que tuvieron ventas (null si no hubo). */
+  slowWeekday: number | null;
+  payments: Partial<Record<PaymentMethod, number>>;
+  documents: Record<DocumentType, { tickets: number; total: number }>;
+  /** Ventas del período en que faltó stock al cobrar: su costo quedó incompleto y el margen sale más alto. */
+  incompleteCostSales: number;
+}
+export interface MenuMetric { id: string | null; name: string; units: number; revenue: number; margin: number }
+/** Pestaña Carta. */
+export interface DashboardMenu {
+  products: Array<MenuMetric & { category: string }>;
+  /** Productos activos de la carta que no se vendieron en el período. */
+  unsold: Array<{ id: string; name: string; category: string }>;
+  categories: MenuMetric[];
+  /** Incluye "Promociones" para que la suma calce con la venta total. */
+  lines: MenuMetric[];
+  options: Array<{ name: string; units: number; revenue: number }>;
+  sizes: Array<{ name: string; units: number; revenue: number }>;
+  promotions: Array<MenuMetric & { tickets: number }>;
+}
+export interface InventoryLoss { ingredientId: string; name: string; unit: Unit; reason: string; qty: number; value: number }
+/** Pestaña Inventario. Stock, por vencer y bajo mínimo son del momento; mermas, faltantes y compras siguen el período. */
+export interface DashboardInventory {
+  stockValue: number;
+  expiring: Array<{ lotId: string; ingredientId: string; name: string; unit: Unit; qty: number; expires: string; value: number }>;
+  low: Array<{ ingredientId: string; name: string; unit: Unit; stock: number; minStock: number }>;
+  losses: InventoryLoss[];
+  /** Insumos que faltaron al cobrar, valorizados al último costo conocido. */
+  shortages: InventoryLoss[];
+  purchases: number; revenue: number;
+}
 
 export type { Mode };

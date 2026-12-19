@@ -1,25 +1,9 @@
-import type { Promo, Sale } from '../types';
+import type { Sale } from '../types';
 import { addDays, parseYmd, weekdayMon0, ymd } from './dates';
 
 const dayOf = (s: Sale) => s.at.slice(0, 10);
-const hourOf = (s: Sale) => Number(s.at.slice(11, 13));
 
 export const salesOn = (sales: Sale[], day: string) => sales.filter((s) => dayOf(s) === day);
-
-export const summarize = (sales: Sale[]) => {
-  const revenue = sales.reduce((s, x) => s + x.subtotal, 0);
-  const cost = sales.reduce((s, x) => s + x.lines.reduce((c, l) => c + l.unitCost * l.qty, 0), 0);
-  const tips = sales.reduce((s, x) => s + x.tip, 0);
-  return {
-    revenue,
-    tips,
-    tickets: sales.length,
-    avgTicket: sales.length ? revenue / sales.length : 0,
-    margin: revenue - cost,
-    marginPct: revenue ? (revenue - cost) / revenue : 0,
-    llevarShare: sales.length ? sales.filter((s) => s.mode === 'llevar').length / sales.length : 0,
-  };
-};
 
 /** Productos estrella por unidades vendidas. */
 export const topProducts = (sales: Sale[], limit = 5) => {
@@ -33,13 +17,6 @@ export const topProducts = (sales: Sale[], limit = 5) => {
     }
   return [...map.values()].sort((a, b) => b.units - a.units).slice(0, limit);
 };
-
-/** Venta por hora de apertura (10 a 20 h). */
-export const byHour = (sales: Sale[], from = 10, to = 20) =>
-  Array.from({ length: to - from + 1 }, (_, i) => {
-    const h = from + i;
-    return { hour: h, revenue: sales.filter((s) => hourOf(s) === h).reduce((a, s) => a + s.subtotal, 0) };
-  });
 
 /** Promedio de venta por día de la semana en las últimas N semanas (sin contar hoy). */
 export const byWeekday = (sales: Sale[], today: string, weeks = 4) => {
@@ -60,28 +37,4 @@ export const slowestWeekday = (sales: Sale[], today: string) => {
   // Los días sin ventas (cerrado) no cuentan como "flojos".
   const open = byWeekday(sales, today).filter((d) => d.avg > 0);
   return open.length ? open.reduce((min, d) => (d.avg < min.avg ? d : min)).weekday : 0;
-};
-
-/**
- * Resultado de una promo: compara la venta de los productos en promo ese día
- * con el mismo día de la semana anterior (día comparable sin promo).
- */
-export const promoResult = (promo: Promo, sales: Sale[]) => {
-  const units = (day: string) =>
-    salesOn(sales, day).reduce(
-      (a, s) => a + s.lines.filter((l) => promo.productIds.includes(l.productId)).reduce((b, l) => b + l.qty, 0),
-      0,
-    );
-  const revenue = (day: string) => salesOn(sales, day).reduce((a, s) => a + s.subtotal, 0);
-  const baseDay = ymd(addDays(parseYmd(promo.date), -7));
-  const withPromo = units(promo.date);
-  const without = units(baseDay);
-  return {
-    baseDay,
-    unitsPromo: withPromo,
-    unitsBase: without,
-    revenuePromo: revenue(promo.date),
-    revenueBase: revenue(baseDay),
-    liftPct: without ? (withPromo - without) / without : withPromo > 0 ? 1 : 0,
-  };
 };

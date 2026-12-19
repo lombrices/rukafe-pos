@@ -16,6 +16,8 @@ import { InventarioRepository } from '../src/modules/inventario/inventario.repos
 import { InventarioService } from '../src/modules/inventario/inventario.service.js';
 import { CobrosRepository } from '../src/modules/cobros/cobros.repository.js';
 import { CobrosService } from '../src/modules/cobros/cobros.service.js';
+import { DashboardRepository } from '../src/modules/dashboard/dashboard.repository.js';
+import { DashboardService } from '../src/modules/dashboard/dashboard.service.js';
 
 export const integration = { skip: process.env.RUKAFE_INTEGRATION_TEST !== '1' };
 
@@ -29,8 +31,9 @@ export function services() {
   const inventory = new InventarioService(new InventarioRepository(db), carta, orders);
   const purchases = new ComprasService(new ComprasRepository(db));
   const sales = new CobrosService(new CobrosRepository(db), orders, carta, inventory);
+  const dashboard = new DashboardService(new DashboardRepository(db));
   const groups = new AdicionalesService(new AdicionalesRepository(db));
-  return { db, carta, cartaWrite, orders, inventory, purchases, sales, groups };
+  return { db, carta, cartaWrite, orders, inventory, purchases, sales, dashboard, groups };
 }
 
 /** Crea un insumo y un producto que consume `qty` de él, para aislar cada prueba del resto de la carta. */
