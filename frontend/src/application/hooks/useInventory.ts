@@ -16,7 +16,8 @@ export function useInventory() {
   const [error, setError] = useState<string | null>(null);
   const write = (request: () => Promise<unknown>) => {
     setError(null);
-    return request().then(async () => { await refresh(); return true; }, (cause) => { setError(errorText(cause)); return false; });
+    return request().then(() => { void refresh(['inventario']); return true; },
+      (cause) => { setError(errorText(cause)); return false; });
   };
 
   const items = useMemo(
@@ -47,7 +48,11 @@ export function useInventory() {
     adjust: (body: AdjustmentRequest) => write(() => adjustStock(body)),
     createIngredient: (body: { name: string; unit: Unit; minStock: number; perishable: boolean }) => write(() => createIngredient(body)),
     updateIngredient: (id: string, body: { name?: string; minStock?: number; perishable?: boolean }) => write(() => updateIngredient(id, body)),
-    deleteIngredient: (id: string) => write(() => deleteIngredient(id)),
+    deleteIngredient: (id: string) => write(async () => {
+      const result = await deleteIngredient(id);
+      void refresh(['carta']);
+      return result;
+    }),
     today,
   };
 }

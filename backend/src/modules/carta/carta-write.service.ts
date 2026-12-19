@@ -24,6 +24,11 @@ export class CartaWriteService {
     if (!result) throw new NotFoundException('Producto no encontrado');
     return result;
   }
+  async archiveProduct(id: string) {
+    const result = await this.repo.archiveProduct(id);
+    if (!result) throw new NotFoundException('Producto no encontrado');
+    return result;
+  }
   async saveProduct(input: ProductInput) {
     const issues = productProblems({ ...input, presentations: input.presentations.map((item) => ({ ...item, id: item.id ?? '' })) });
     if (issues.length) throw new BadRequestException(issues);

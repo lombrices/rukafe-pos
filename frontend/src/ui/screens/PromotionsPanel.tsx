@@ -72,7 +72,8 @@ export function PromotionsPanel({ cat }: { cat: Catalog }) {
                     </div>
                   </button>
                   <div className="flex flex-col items-center gap-0.5">
-                    <Switch id={`promo-${p.id}`} label={`${p.active ? 'Pausar' : 'Activar'} ${p.name}`} checked={p.active} onChange={(v) => cat.setActive(p.id, v)} />
+                    <Switch id={`promo-${p.id}`} label={`${p.active ? 'Pausar' : 'Activar'} ${p.name}`}
+                      checked={p.active} disabled={cat.isUpdatingActive(p.id)} onChange={(v) => { void cat.setActive(p.id, v); }} />
                     <span className="text-[11px] text-muted">{p.active ? 'Activa' : 'Pausada'}</span>
                   </div>
                 </li>
@@ -120,7 +121,7 @@ function PromoEditor({ cat, draft, onClose }: { cat: Catalog; draft: ProductDraf
           </div>
         }
       >
-        <p>La promoción sale de la carta y de las comandas abiertas. Las ventas pasadas no cambian. Si solo quieres dejar de venderla un tiempo, mejor pausarla con el interruptor.</p>
+        <p>La promoción sale de la carta. Si está en una comanda abierta, ciérrala o cancélala primero. Las ventas pasadas no cambian. Si solo quieres dejar de venderla un tiempo, mejor pausarla con el interruptor.</p>
       </Sheet>
     );
   }

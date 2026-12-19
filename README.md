@@ -1,5 +1,7 @@
 # Ruka.fe POS
 
+Para desplegar un entorno de prueba con Vercel, Render y Supabase, consulta [DEPLOY_STAGING.md](DEPLOY_STAGING.md).
+
 Monorepo con frontend en Next.js, backend en NestJS (ESM) y PostgreSQL. Las pantallas Vender, Carta, Inventario y Dashboard leen y escriben en la API con TanStack Query: comandas, cobros con varios medios de pago, compras, ajustes y mermas quedan compartidos entre dispositivos. Antes de usarlo con ventas reales faltan los usuarios de Rukafe y el despliegue (fase 5).
 
 ## Requisitos
@@ -18,13 +20,13 @@ npm run db:seed-demo # Solo en una base vacía, para pruebas
 npm run db:owner -- "Nombre Dueña" duena@rukafe.cl
 ```
 
-`db:apply` solo admite una base vacía; **la migración 001 ya está aplicada al proyecto Supabase configurado**. No la ejecutes de nuevo allí. Guarda los secretos en variables de entorno. En producción, configura `API_INTERNAL_URL` en Next.js si la API no está en `http://localhost:3001`.
+`db:apply` instala `001` en una base vacía y comprueba `002` y `003` en una base existente. Las migraciones `002` (archivado) y `003` (personas por comanda y tipo de documento) ya se aplicaron al proyecto Supabase configurado. La migración inicial `001` no se volverá a aplicar. Guarda los secretos en variables de entorno. En producción, configura `API_INTERNAL_URL` en Next.js si la API no está en `http://localhost:3001`.
 
 ### Usar Supabase para PostgreSQL
 
 1. En el proyecto de Supabase, abre **Connect → Connection string**. Copia la URI de **Session pooler** para `DATABASE_URL` si tu servidor solo tiene IPv4; usa **Direct connection** si tiene IPv6. Para `MIGRATION_DATABASE_URL`, usa la URI de **Direct connection** cuando esté disponible. No uses el pooler en modo *transaction* para esta API.
 2. En `backend/.env`, agrega `DATABASE_URL=...` y `MIGRATION_DATABASE_URL=...` con las URI copiadas y la contraseña de la **base de datos**. Los comandos del backend leen ese archivo automáticamente. Para cifrar sin certificado CA, añade `sslmode=require&uselibpqcompat=true` a cada URL: esta versión de `pg` interpreta `sslmode=require` como verificación completa si se omite `uselibpqcompat=true`. Para verificar también la identidad del servidor, usa el certificado CA del proyecto y `sslmode=verify-full`. Las variables `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` no reemplazan estas conexiones. No incluyas contraseñas en el repositorio ni en el frontend.
-3. Ejecuta `npm run db:check` para verificar la conexión de la API y `npm run db:check -- --migration` para la conexión de migración. Después aplica `npm run db:apply` **una sola vez** al proyecto nuevo y crea el usuario dueño con `npm run db:owner -- "Nombre" correo@ejemplo.cl`. El comando solicita la contraseña sin mostrarla en pantalla ni dejarla en el historial del shell.
+3. Ejecuta `npm run db:check` para verificar la conexión de la API y `npm run db:check -- --migration` para la conexión de migración. Después ejecuta `npm run db:apply` para instalar o comprobar las migraciones y crea el usuario dueño con `npm run db:owner -- "Nombre" correo@ejemplo.cl`. El comando solicita la contraseña sin mostrarla en pantalla ni dejarla en el historial del shell.
 
 Supabase aquí aloja PostgreSQL. La API de Supabase y sus claves públicas no se usan para vender o cobrar: esas operaciones pasan por NestJS. El login actual también sigue en NestJS. La base local de `docker-compose.yml` sirve para desarrollo y CI.
 
@@ -55,7 +57,7 @@ El esquema está en [`backend/src/database/migrations/001_create_database_comple
 ## Estado de las fases
 
 - Fase 0: monorepo, rutas Next.js y reglas compartidas.
-- Fase 1: esquema de 27 tablas aplicado a Supabase PostgreSQL 17 el 18 de diciembre de 2026 y verificado contra el archivo SQL; tipos Kysely generados, base NestJS, autenticación, roles y CI. Se cargaron productos, insumos y mesas de ejemplo. Faltan usuarios reales y verificación del certificado CA de Supabase antes de producción.
+- Fase 1: esquema de 27 tablas aplicado a Supabase PostgreSQL 17 el 18 de diciembre de 2026 y verificado contra el archivo SQL; tipos Kysely generados, base NestJS, autenticación, roles y CI. Se cargaron productos, insumos y mesas de ejemplo. Las migraciones `002` y `003` se aplicaron a Supabase. Faltan usuarios reales y verificación del certificado CA de Supabase antes de producción.
 - Fases 2 a 4: carta, adicionales y promociones editables; mesas, comandas, cobro FIFO con faltante, anulación de ventas, inventario (compras, ajustes, mermas, movimientos) y dashboard con medios de pago y venta por línea, conectados al frontend. Pendiente: pruebas de frontend con MSW y Playwright contra staging.
 - Fases 5 y 6: despliegue y SII, pendientes.
 

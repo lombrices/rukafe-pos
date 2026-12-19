@@ -10,7 +10,8 @@ export interface PromotionInput { id?: string; name: string; price: number; acti
 export class PromocionesRepository {
   constructor(@InjectDb() private readonly db: Kysely<Database>) {}
   async list() {
-    const promotions = await this.db.selectFrom('promocion').selectAll().orderBy('activa', 'desc').orderBy('nombre').execute();
+    const promotions = await this.db.selectFrom('promocion').selectAll().where('archivada_en', 'is', null)
+      .orderBy('activa', 'desc').orderBy('nombre').execute();
     if (!promotions.length) return { promotions, items: [], days: [] };
     const ids = promotions.map((promotion) => promotion.id);
     const [items, days] = await Promise.all([
@@ -23,7 +24,8 @@ export class PromocionesRepository {
     return this.db.transaction().execute(async (tx) => {
       let id = input.id;
       if (id) {
-        const old = await tx.selectFrom('promocion').select('id').where('id', '=', id).executeTakeFirst();
+        const old = await tx.selectFrom('promocion').select('id').where('id', '=', id)
+          .where('archivada_en', 'is', null).executeTakeFirst();
         if (!old) return null;
         const open = await tx.selectFrom('comanda_item').innerJoin('comanda', 'comanda.id', 'comanda_item.comanda_id')
           .select('comanda_item.id').where('comanda_item.promocion_id', '=', id)
@@ -51,7 +53,8 @@ export class PromocionesRepository {
         .select('comanda_item.id').where('comanda_item.promocion_id', '=', id)
         .where('comanda.estado', '=', 'abierta').executeTakeFirst();
       if (open) throw new ConflictException('Promoción usada en comanda abierta');
-      return tx.updateTable('promocion').set({ activa: false }).where('id', '=', id).returning('id').executeTakeFirst();
+      return tx.updateTable('promocion').set({ activa: false, archivada_en: new Date() })
+        .where('id', '=', id).where('archivada_en', 'is', null).returning('id').executeTakeFirst();
     });
   }
 }

@@ -26,3 +26,27 @@ test('editar producto conserva el historial de precios y desactiva presentacione
       assert.equal((await db.selectFrom('precio').select('id').where('presentacion_id', '=', first.presentations[0].id).execute()).length, 4);
     } finally { await db.destroy(); }
   });
+
+test('eliminar producto lo archiva sin borrar sus presentaciones ni permitir reactivarlo',
+  integration, async () => {
+    const { db, carta: read, cartaWrite: write } = services();
+    try {
+      const category = (await read.getCarta()).categories.find((row) => row.id !== 'promociones');
+      assert.ok(category);
+      const created = await write.saveProduct({ name: `Archivado ${crypto.randomUUID()}`,
+        categoryId: category.id, seasonal: false, active: true, optionGroupIds: [],
+        presentations: [{ name: 'Unidad', prices: { servir: 1000 }, recipe: { servir: [] } }] });
+      const before = (await read.getCarta()).products.find((row) => row.id === created.id);
+      assert.ok(before);
+      await write.archiveProduct(created.id);
+      const after = (await read.getCarta()).products.find((row) => row.id === created.id);
+      assert.equal(after?.archived, true);
+      assert.equal(after?.active, false);
+      assert.equal(after?.presentations[0]?.id, before.presentations[0].id);
+      const stored = await db.selectFrom('producto').select(['activo', 'archivado_en'])
+        .where('id', '=', created.id).executeTakeFirstOrThrow();
+      assert.equal(stored.activo, false);
+      assert.ok(stored.archivado_en);
+      await assert.rejects(() => write.setActive(created.id, true), { name: 'NotFoundException' });
+    } finally { await db.destroy(); }
+  });

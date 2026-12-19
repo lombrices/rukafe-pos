@@ -54,5 +54,5 @@ export class CartaWriteController {
   @Patch('productos/:id/activo') setActive(@Param('id') id: string, @Body() body: ActiveDto) {
     return this.write.setActive(id, body.active);
   }
-  @Delete('productos/:id') removeProduct(@Param('id') id: string) { return this.write.setActive(id, false); }
+  @Delete('productos/:id') removeProduct(@Param('id') id: string) { return this.write.archiveProduct(id); }
 }

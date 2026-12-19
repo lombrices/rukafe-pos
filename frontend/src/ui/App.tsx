@@ -78,7 +78,7 @@ function useWideMenu() {
   return [wide, setWide] as const;
 }
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 3000 } } });
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 15_000 } } });
 
 export function App() {
   return <QueryClientProvider client={queryClient}><ScreenStateProvider><Shell /></ScreenStateProvider></QueryClientProvider>;
@@ -91,7 +91,7 @@ function Shell() {
   const router = useRouter();
   const { today } = useScreenState();
   const me = useMe();
-  const ingredients = useQuery({ queryKey: ['inventario'], queryFn: getIngredients, refetchInterval: 10_000 });
+  const ingredients = useQuery({ queryKey: ['inventario'], queryFn: getIngredients, refetchInterval: 30_000 });
   const alerts = (ingredients.data ?? []).filter((i) => i.active && (isLow(i) || isExpiringSoon(i, today))).length;
   const nav = NAV.filter((n) => !n.owner || me.data?.rol === 'dueno');
   const reset = async () => { await logout(); queryClient.clear(); router.replace('/login'); router.refresh(); };

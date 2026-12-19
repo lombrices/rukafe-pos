@@ -64,6 +64,8 @@ export interface Product {
   /** Producto de temporada: se activa o desactiva sin borrarlo. Los demás están siempre en la carta. */
   seasonal: boolean;
   active: boolean;
+  /** Retirado definitivamente de Carta; se conserva para el historial. */
+  archived?: boolean;
   presentations: Presentation[];
   /** Grupos de adicionales que se pueden sumar al producto. */
   optionGroupIds: string[];

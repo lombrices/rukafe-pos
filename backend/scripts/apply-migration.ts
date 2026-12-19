@@ -14,7 +14,13 @@ async function main() {
       const sql = readFileSync(resolve(import.meta.dirname, '../src/database/migrations/001_create_database_completo.sql'), 'utf8');
       await db.query(sql);
       console.log('Esquema 001 aplicado');
-    } else console.log('El esquema 001 ya existe; no se aplicó nada');
+    } else console.log('El esquema 001 ya existe');
+    const archiveSql = readFileSync(resolve(import.meta.dirname, '../src/database/migrations/002_archive_catalog_items.sql'), 'utf8');
+    await db.query(archiveSql);
+    console.log('Esquema 002 comprobado');
+    const guestsSql = readFileSync(resolve(import.meta.dirname, '../src/database/migrations/003_comanda_guests_and_sale_document.sql'), 'utf8');
+    await db.query(guestsSql);
+    console.log('Esquema 003 comprobado');
   } finally { await db.end(); }
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

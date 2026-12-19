@@ -27,7 +27,7 @@ export function useDashboard() {
   const salesQuery = useQuery({ queryKey: ['ventas', today], queryFn: () => getSales(addDays(t, -(WINDOW_DAYS - 1)), end), refetchInterval: 30_000 });
   const summaryQuery = useQuery({ queryKey: ['dashboard', 'resumen', range, today], queryFn: () => getSummary(rangeStart, end), refetchInterval: 30_000 });
   const metricsQuery = useQuery({ queryKey: ['dashboard', 'productos', range, today], queryFn: () => getProductMetrics(rangeStart, end), refetchInterval: 30_000 });
-  const cancel = useMutation({ mutationFn: cancelSale, onSuccess: refresh });
+  const cancel = useMutation({ mutationFn: cancelSale, onSuccess: () => refresh(['ventas', 'dashboard', 'inventario', 'comandas']) });
 
   const computed = useMemo(() => {
     const t = parseYmd(today);

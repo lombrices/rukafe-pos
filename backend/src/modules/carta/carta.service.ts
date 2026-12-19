@@ -46,7 +46,7 @@ export class CartaService {
     }));
     const products: Product[] = rows.products.map((row) => ({
       id: row.id, name: row.nombre, categoryId: row.categoria_id, lineId: row.linea_id ?? undefined,
-      seasonal: row.de_temporada, active: row.activo,
+      seasonal: row.de_temporada, active: row.activo && !row.archivado_en, archived: !!row.archivado_en,
       presentations: rows.presentations.filter((presentation) => presentation.producto_id === row.id && presentation.activa)
         .map((presentation) => presentations.find((item) => item.id === presentation.id)!),
       optionGroupIds: rows.productGroups.filter((group) => group.producto_id === row.id)
@@ -54,7 +54,8 @@ export class CartaService {
     }));
     const productByPresentation = new Map(rows.presentations.map((row) => [row.id, row.producto_id]));
     const promoProducts: Product[] = rows.promotions.map((row) => ({
-      id: row.id, name: row.nombre, categoryId: 'promociones', seasonal: false, active: row.activa,
+      id: row.id, name: row.nombre, categoryId: 'promociones', seasonal: false,
+      active: row.activa && !row.archivada_en, archived: !!row.archivada_en,
       presentations: [{ id: row.id, name: 'Promo', prices: { servir: row.monto, llevar: row.monto }, recipe: { servir: [] } }],
       optionGroupIds: [],
       promo: {

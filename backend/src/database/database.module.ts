@@ -11,7 +11,10 @@ class DatabaseConnection implements OnModuleDestroy {
   readonly db: Kysely<Database>;
   constructor() {
     if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL requerido');
-    this.db = new Kysely<Database>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: process.env.DATABASE_URL, max: 10 }) }) });
+    this.db = new Kysely<Database>({ dialect: new PostgresDialect({ pool: new Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: Number(process.env.DB_POOL_SIZE ?? 4),
+    }) }) });
   }
   async onModuleDestroy() { await this.db.destroy(); }
 }

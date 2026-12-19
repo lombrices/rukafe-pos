@@ -35,15 +35,18 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Switch({ checked, onChange, label, id }: { checked: boolean; onChange: (v: boolean) => void; label: string; id?: string }) {
+export function Switch({ checked, onChange, label, id, disabled = false }: {
+  checked: boolean; onChange: (v: boolean) => void; label: string; id?: string; disabled?: boolean;
+}) {
   return (
     <button
       id={id}
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cx('relative h-8 w-14 shrink-0 rounded-full transition-colors', checked ? 'bg-moss' : 'bg-line')}
+      className={cx('relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:cursor-wait', checked ? 'bg-moss' : 'bg-line')}
     >
       <span className={cx('absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all', checked ? 'left-7' : 'left-1')} />
     </button>

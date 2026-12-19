@@ -13,10 +13,6 @@ import { PromotionsPanel } from './PromotionsPanel';
 
 type Catalog = ReturnType<typeof useCatalog>;
 
-/** Duración de la salida al borrar (igual que .slide-out-left en index.css). */
-const SLIDE_MS = 450;
-
-
 /** "$3.000" o "$3.000 a $3.500"; "—" si no se vende en esa modalidad. */
 const rangeLabel = (p: Product, mode: Mode) => {
   const r = priceRange(p, mode);
@@ -33,17 +29,6 @@ export function CartaScreen() {
   const [newCat, setNewCat] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [group, setGroup] = useState<OptionGroup | null>(null);
-  /** Productos que se están borrando: primero se deslizan a la izquierda en rojo y luego salen de la carta. */
-  const [leaving, setLeaving] = useState<string[]>([]);
-  const removeAnimated = (id: string) => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return cat.removeProduct(id);
-    setLeaving((l) => [...l, id]);
-    setTimeout(() => {
-      cat.removeProduct(id);
-      setLeaving((l) => l.filter((x) => x !== id));
-    }, SLIDE_MS);
-  };
-
   /** Con un filtro activo solo se ven las categorías que tienen productos de ese tipo. */
   const visible = cat.categories.filter((c) => {
     const n = cat.countOf(c.id);
@@ -221,7 +206,7 @@ export function CartaScreen() {
               ) : (
                 <ul className="mt-3 divide-y divide-line overflow-hidden">
                   {products.map((p) => (
-                    <li key={p.id} className={cx('py-3 flex items-center gap-3', p.seasonal && !p.active && !leaving.includes(p.id) && 'opacity-60', leaving.includes(p.id) && 'slide-out-left pointer-events-none')}>
+                    <li key={p.id} className={cx('py-3 flex items-center gap-3', p.seasonal && !p.active && 'opacity-60')}>
                       <button onClick={() => setEditing(p)} className="flex-1 text-left rounded-xl -m-1 p-1 hover:bg-sunk/60">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold">{p.name}</span>
@@ -236,7 +221,8 @@ export function CartaScreen() {
                       </button>
                       {p.seasonal && (
                         <div className="flex flex-col items-center gap-0.5">
-                          <Switch id={`activo-${p.id}`} label={`${p.active ? 'Quitar' : 'Poner'} ${p.name} en la carta`} checked={p.active} onChange={(v) => cat.setActive(p.id, v)} />
+                          <Switch id={`activo-${p.id}`} label={`${p.active ? 'Quitar' : 'Poner'} ${p.name} en la carta`}
+                            checked={p.active} disabled={cat.isUpdatingActive(p.id)} onChange={(v) => { void cat.setActive(p.id, v); }} />
                           <span className="text-[11px] text-muted">{p.active ? 'En carta' : 'Fuera'}</span>
                         </div>
                       )}
@@ -281,7 +267,7 @@ export function CartaScreen() {
       </>
       )}
 
-      {editing && <ProductEditor key={editing.id ?? 'nuevo'} cat={cat} draft={editing} onClose={() => setEditing(null)} onRemove={removeAnimated} />}
+      {editing && <ProductEditor key={editing.id ?? 'nuevo'} cat={cat} draft={editing} onClose={() => setEditing(null)} onRemove={(id) => { void cat.removeProduct(id); }} />}
       {group && <GroupEditor key={group.id || 'nuevo'} cat={cat} group={group} onClose={() => setGroup(null)} />}
 
     </div>
@@ -339,15 +325,15 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
         footer={
           <div className="flex gap-2">
             <GhostButton className="flex-1 min-h-[52px]" onClick={() => setConfirmDelete(false)}>Cancelar</GhostButton>
-            <button className="flex-1 min-h-[52px] rounded-2xl bg-tomato text-white font-bold hover:bg-tomato-600"
-              onClick={() => { onClose(); onRemove(draft.id!); }}>Eliminar</button>
+            <button className="flex-1 min-h-[52px] rounded-2xl bg-tomato text-white font-bold hover:bg-tomato-600 disabled:opacity-50 disabled:cursor-not-allowed"
+              disabled={used} onClick={() => { onClose(); onRemove(draft.id!); }}>Eliminar</button>
           </div>
         }
       >
         <div className="space-y-2">
           <p>Se quita de la carta para siempre. Las ventas pasadas no cambian.</p>
           {draft.seasonal && <p className="text-muted">Si es solo por esta temporada, mejor apágalo: vuelve con su precio y su receta.</p>}
-          {used && <p className="text-tomato font-semibold">Está pedido en una comanda abierta y se quitará de ella.</p>}
+          {used && <p className="text-tomato font-semibold">Está en una comanda abierta. Ciérrala o cancélala antes de eliminar este producto.</p>}
         </div>
       </Sheet>
     );

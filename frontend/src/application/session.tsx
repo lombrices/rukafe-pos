@@ -37,11 +37,12 @@ export const useScreenState = () => {
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: getMe, staleTime: 60_000 });
 export const useIsOwner = () => useMe().data?.rol === 'dueno';
 
-/** Claves de TanStack Query que cambian tras vender, comprar o editar la carta. */
-const KEYS = ['carta', 'mesas', 'comandas', 'inventario', 'ventas', 'dashboard', 'promociones', 'adicionales'];
+/** Actualiza solo las secciones afectadas por una acción. */
+export type RefreshKey = 'carta' | 'mesas' | 'comandas' | 'inventario' | 'ventas' | 'dashboard';
 export function useRefresh() {
   const client = useQueryClient();
-  return useCallback(() => Promise.all(KEYS.map((key) => client.invalidateQueries({ queryKey: [key] }))), [client]);
+  return useCallback((keys: readonly RefreshKey[]) =>
+    Promise.all(keys.map((key) => client.invalidateQueries({ queryKey: [key] }))), [client]);
 }
 
 export const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);

@@ -177,6 +177,7 @@ export interface Presentacion {
 export interface Producto {
   activo: Generated<boolean>;
   actualizado_en: Generated<Timestamp>;
+  archivado_en: Timestamp | null;
   categoria_id: string;
   creado_en: Generated<Timestamp>;
   de_temporada: Generated<boolean>;
@@ -194,6 +195,7 @@ export interface ProductoGrupoOpcion {
 
 export interface Promocion {
   activa: Generated<boolean>;
+  archivada_en: Timestamp | null;
   creado_en: Generated<Timestamp>;
   id: Generated<string>;
   monto: number;

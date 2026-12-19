@@ -26,12 +26,36 @@ export class CartaWriteRepository {
   }
   setActive(id: string, active: boolean) {
     return this.db.updateTable('producto').set({ activo: active, actualizado_en: new Date() })
-      .where('id', '=', id).returning('id').executeTakeFirst();
+      .where('id', '=', id).where('archivado_en', 'is', null).returning('id').executeTakeFirst();
+  }
+  archiveProduct(id: string) {
+    return this.db.transaction().execute(async (tx) => {
+      const open = await tx.selectFrom('comanda_item').innerJoin('comanda', 'comanda.id', 'comanda_item.comanda_id')
+        .innerJoin('presentacion', 'presentacion.id', 'comanda_item.presentacion_id')
+        .select('comanda_item.id').where('presentacion.producto_id', '=', id)
+        .where('comanda.estado', '=', 'abierta').executeTakeFirst();
+      if (open) throw new ConflictException('Producto usado en una comanda abierta');
+      const activePromo = await tx.selectFrom('promocion_item').innerJoin('promocion', 'promocion.id', 'promocion_item.promocion_id')
+        .innerJoin('presentacion', 'presentacion.id', 'promocion_item.presentacion_id')
+        .select('promocion.id').where('presentacion.producto_id', '=', id)
+        .where('promocion.activa', '=', true).where('promocion.archivada_en', 'is', null).executeTakeFirst();
+      if (activePromo) throw new ConflictException('Producto usado en una promoción activa');
+      const openPromo = await tx.selectFrom('promocion_item')
+        .innerJoin('presentacion', 'presentacion.id', 'promocion_item.presentacion_id')
+        .innerJoin('comanda_item', 'comanda_item.promocion_id', 'promocion_item.promocion_id')
+        .innerJoin('comanda', 'comanda.id', 'comanda_item.comanda_id')
+        .select('comanda_item.id').where('presentacion.producto_id', '=', id)
+        .where('comanda.estado', '=', 'abierta').executeTakeFirst();
+      if (openPromo) throw new ConflictException('Producto usado en una promoción de una comanda abierta');
+      return tx.updateTable('producto').set({ activo: false, archivado_en: new Date(), actualizado_en: new Date() })
+        .where('id', '=', id).where('archivado_en', 'is', null).returning('id').executeTakeFirst();
+    });
   }
   async saveProduct(input: ProductInput) {
     return this.db.transaction().execute(async (tx) => {
       let id = input.id;
-      const existing = id ? await tx.selectFrom('producto').select('id').where('id', '=', id).executeTakeFirst() : undefined;
+      const existing = id ? await tx.selectFrom('producto').select('id').where('id', '=', id)
+        .where('archivado_en', 'is', null).executeTakeFirst() : undefined;
       if (id && !existing) return null;
       if (id) {
         await tx.updateTable('producto').set({ nombre: input.name, categoria_id: input.categoryId,

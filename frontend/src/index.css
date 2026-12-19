@@ -42,13 +42,6 @@ input, select, textarea { font-size: 16px; }
 .flash { animation: flash 2.4s ease-out; }
 @keyframes rise { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
 .rise { animation: rise .2s ease-out; }
-/* Borrar de la carta: la fila se tiñe de rojo y se desliza a la izquierda. */
-@keyframes slide-out-left {
-  0% { transform: none; background-color: transparent; }
-  25% { transform: translateX(8px); background-color: rgb(var(--tomato-soft)); box-shadow: inset 4px 0 0 #d1432f; }
-  100% { transform: translateX(-110%); opacity: 0; background-color: rgb(var(--tomato-soft)); box-shadow: inset 4px 0 0 #d1432f; }
-}
-.slide-out-left { animation: slide-out-left .45s cubic-bezier(.5, 0, .75, 0) forwards; }
 /* Variante para el panel oscuro de la comanda. */
 @keyframes slide-out-left-dark {
   0% { transform: none; background-color: transparent; }
@@ -63,6 +56,6 @@ input, select, textarea { font-size: 16px; }
   40% { background-color: rgba(209, 67, 47, .15); }
 }
 .minus-flash-dark { animation: minus-flash-dark .6s ease-out; border-radius: 12px; }
-@media (prefers-reduced-motion: reduce) { .flash, .rise, .slide-out-left, .slide-out-left-dark, .minus-flash-dark { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .flash, .rise, .slide-out-left-dark, .minus-flash-dark { animation: none; } }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }

@@ -65,7 +65,10 @@ export function usePOS() {
 
   const active = orders.find((o) => o.id === activeOrderId) ?? null;
   const mode: Mode = active?.mode ?? 'servir';
-  const fail = (error: unknown) => { setLast({ ok: false, reason: 'error', message: errorText(error) }); void refresh(); };
+  const fail = (error: unknown) => {
+    setLast({ ok: false, reason: 'error', message: errorText(error) });
+    void refresh(['comandas', 'mesas', 'inventario']);
+  };
 
   const totalOf = (id: string) => {
     const o = orders.find((x) => x.id === id);
@@ -120,7 +123,9 @@ export function usePOS() {
 
   /** Una comanda que quedó vacía se cierra sola al salir de ella, como en el prototipo. */
   const dropIfEmpty = (keep?: string | null) => {
-    if (active && active.id !== keep && active.items.length === 0) remove(`/comandas/${active.id}`).then(refresh, fail);
+    if (active && active.id !== keep && active.items.length === 0) {
+      remove(`/comandas/${active.id}`).then(() => refresh(['comandas', 'mesas', 'inventario']), fail);
+    }
   };
 
   /** Abre la comanda de una mesa (con adultos y niños) o un pedido para llevar (con nombre). */
@@ -132,7 +137,14 @@ export function usePOS() {
     post<{ id: string }>('/comandas', table == null
       ? { table, name: opts.name || 'Para llevar' }
       : { table, ...opts.guests })
-      .then(async ({ id }) => { await refresh(); setActiveOrderId(id); }, fail);
+      .then(({ id }) => {
+        const opened: ApiOrder = { id, table, name: table == null ? opts.name || 'Para llevar' : opts.name,
+          guests: table == null ? undefined : opts.guests, mode: table == null ? 'llevar' : 'servir',
+          state: 'abierta', openedAt: new Date().toISOString(), items: [], subtotal: 0 };
+        setOrderCache((all) => all.some((order) => order.id === id) ? all : [...all, opened]);
+        setActiveOrderId(id);
+        void refresh(['comandas', 'mesas', 'inventario']);
+      }, fail);
   };
 
   const subtotal = active ? totalOf(active.id) : 0;
@@ -160,7 +172,7 @@ export function usePOS() {
       setTipChoice({ kind: 'pct', pct: 10 });
       setSplit(null);
       setDocumentType('boleta');
-      await refresh();
+      void refresh(['comandas', 'mesas', 'inventario', 'ventas', 'dashboard']);
       return result;
     } catch (error) {
       fail(error);
@@ -180,7 +192,7 @@ export function usePOS() {
     cancel: () => {
       if (!active) return;
       setActiveOrderId(null);
-      remove(`/comandas/${active.id}`).then(refresh, fail);
+      remove(`/comandas/${active.id}`).then(() => refresh(['comandas', 'mesas', 'inventario']), fail);
     },
     mode,
     products, availability, priceOf, qtyInOrder, change,
