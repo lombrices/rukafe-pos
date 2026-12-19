@@ -1,12 +1,19 @@
+# API de producción de Ruka.fe POS. La página va en Vercel (ver DEPLOY.md).
+# Región Virginia: la misma que la base Supabase (us-east-1), para que cada consulta sea corta.
+# Plan pagado: el gratis se suspende sin uso y la primera venta del día tardaría ~1 minuto,
+# y la API necesita estar siempre encendida para el aviso de cambios de la carta (LISTEN/NOTIFY).
 services:
   - type: web
-    name: rukafe-api-staging
+    name: rukafe-api
     runtime: docker
-    plan: free
+    plan: starter
+    region: virginia
     branch: main
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
     healthCheckPath: /api/v1/health
+    # Antes de cada despliegue aplica las migraciones pendientes (son idempotentes).
+    preDeployCommand: npm run db:apply
     envVars:
       - key: NODE_ENV
         value: production
