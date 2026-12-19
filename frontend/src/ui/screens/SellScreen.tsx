@@ -4,7 +4,7 @@ import {
   LayoutDashboard, LayoutGrid, Leaf, Percent, Minus, PackageCheck, PanelLeftClose, PanelLeftOpen, Pizza, Plus, Receipt,
   ShoppingBag, Smartphone, Sparkles, Trash2, TriangleAlert, Users, Utensils, X,
 } from 'lucide-react';
-import type { Guests, OpenOrder, PaymentMethod, Product } from '@rukafe/domain/types';
+import type { DocumentType, Guests, OpenOrder, PaymentMethod, Product } from '@rukafe/domain/types';
 import { usePOS } from '../../application/hooks/usePOS';
 import { useTables } from '../../application/hooks/useTables';
 import { clp, findOptions, findPresentation, itemKey, itemName } from '@rukafe/domain/rules/pricing';
@@ -25,6 +25,11 @@ const PAY: { value: PaymentMethod; label: string; icon: typeof Coffee }[] = [
   { value: 'tarjeta', label: 'Tarjeta', icon: CreditCard },
   { value: 'efectivo', label: 'Efectivo', icon: Banknote },
   { value: 'transferencia', label: 'Transferencia', icon: Smartphone },
+];
+
+const DOCUMENTS: { value: DocumentType; label: string }[] = [
+  { value: 'boleta', label: 'Boleta' },
+  { value: 'factura', label: 'Factura' },
 ];
 
 type POS = ReturnType<typeof usePOS> & { leaving?: string[]; flashed?: Record<string, number> };
@@ -635,7 +640,7 @@ function DarkChoice({ active, children, onClick }: { active: boolean; children: 
   );
 }
 
-/** Panel oscuro de la comanda: desglose, propina, medio de pago y cobro. */
+/** Panel oscuro de la comanda: desglose, propina, medio de pago, documento y cobro. */
 function OrderPanel({ pos, embedded, onDone }: { pos: POS; embedded?: boolean; onDone?: () => void }) {
   const o = pos.active!;
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -744,6 +749,14 @@ function OrderPanel({ pos, embedded, onDone }: { pos: POS; embedded?: boolean; o
             </div>
           )}
         </div>
+        <div>
+          <div className="text-[13px] font-semibold text-forest-300 mb-2">Documento</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {DOCUMENTS.map(({ value, label }) => (
+              <DarkChoice key={value} active={pos.documentType === value} onClick={() => pos.setDocumentType(value)}>{label}</DarkChoice>
+            ))}
+          </div>
+        </div>
         <dl className="space-y-1 text-sm">
           <div className="flex justify-between text-forest-300"><dt>Consumo</dt><dd className="tnum">{clp(pos.subtotal)}</dd></div>
           <div className="flex justify-between text-forest-300"><dt>Propina</dt><dd className="tnum">{clp(pos.tip)}</dd></div>
@@ -799,7 +812,7 @@ function ResultSheet({ pos, go }: { pos: POS; go: (s: 'inventario' | 'dashboard'
             <div>
               <div className="text-2xl font-extrabold tnum">{clp(r.sale.total)}</div>
               <div className="text-sm text-muted tnum">
-                {r.sale.label ? `${r.sale.label} · ` : ''}{r.sale.units} productos · propina {clp(r.sale.tip)} · {r.sale.payments.length > 1 ? r.sale.payments.map((p) => `${payLabel(p.medio)} ${clp(p.monto)}`).join(' + ') : payLabel(r.sale.payments[0].medio)}
+                {r.sale.label ? `${r.sale.label} · ` : ''}{r.sale.document === 'factura' ? 'Factura' : 'Boleta'} · {r.sale.units} productos · propina {clp(r.sale.tip)} · {r.sale.payments.length > 1 ? r.sale.payments.map((p) => `${payLabel(p.medio)} ${clp(p.monto)}`).join(' + ') : payLabel(r.sale.payments[0].medio)}
               </div>
             </div>
           </div>

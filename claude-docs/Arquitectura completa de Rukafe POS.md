@@ -123,6 +123,7 @@ CREATE TYPE unidad_medida    AS ENUM ('g', 'ml', 'u');
 CREATE TYPE estado_comanda   AS ENUM ('abierta', 'cobrada', 'anulada');
 CREATE TYPE estado_venta     AS ENUM ('valida', 'anulada');
 CREATE TYPE medio_pago       AS ENUM ('efectivo', 'tarjeta', 'transferencia');
+CREATE TYPE tipo_documento   AS ENUM ('boleta', 'factura');
 CREATE TYPE tipo_movimiento  AS ENUM ('compra', 'venta', 'ajuste', 'merma', 'anulacion');
 
 -- Acceso
@@ -178,6 +179,7 @@ CREATE TABLE comanda_item_opcion (comanda_item_id uuid FK ON DELETE CASCADE, opc
 CREATE TABLE venta (id uuid PK, numero bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
                     comanda_id uuid UNIQUE FK, modalidad modalidad, etiqueta text,   -- "Mesa 3", "Llevar: Ana"
                     subtotal integer, propina integer DEFAULT 0, total integer,
+                    tipo_documento tipo_documento DEFAULT 'boleta',              -- solo se registra; el SII es la fase 6
                     estado estado_venta DEFAULT 'valida', vendida_en timestamptz DEFAULT now(),
                     usuario_id uuid FK, clave_idempotencia uuid UNIQUE,
                     CHECK (total = subtotal + propina));
@@ -227,7 +229,7 @@ API REST bajo `/api/v1`, JSON, validación con `class-validator` y documentació
 | `POST /comandas/:id/items` | Agrega una línea (presentación o promo, opciones, cantidad); si ya existe igual, suma | todos |
 | `PATCH /comandas/:id/items/:itemId` | Cambia la cantidad (+ y −); en 0 la quita | todos |
 | `DELETE /comandas/:id` | Anula una comanda sin cobrar | todos |
-| `POST /comandas/:id/cobrar` | Cobra: crea venta, pagos y propina, descuenta insumos (header `Idempotency-Key`) | todos |
+| `POST /comandas/:id/cobrar` | Cobra: crea venta (con boleta o factura), pagos y propina, descuenta insumos (header `Idempotency-Key`) | todos |
 | `GET /ventas?desde&hasta` · `GET /ventas/:id` | Historial de ventas | todos |
 | `POST /ventas/:id/anular` | Anula la venta y devuelve los insumos a sus lotes | dueño |
 | `GET /inventario/insumos` | Insumos con stock (suma de lotes), comprometido, libre y alertas | todos |

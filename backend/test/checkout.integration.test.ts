@@ -16,14 +16,15 @@ test('cobro guarda una venta, descuenta stock una sola vez y la anulación lo re
     assert.equal((await s.inventory.ingredients()).find((row) => row.id === item.ingredientId)?.committed, 36);
     const key = crypto.randomUUID();
     const payments = [{ medio: 'efectivo' as const, monto: 3000 }, { medio: 'tarjeta' as const, monto: 1500 }];
-    const charged = await s.sales.charge(order.id, key, 500, payments, user);
+    const charged = await s.sales.charge(order.id, key, { tip: 500, payments, document: 'factura' }, user);
     assert.equal(charged.total, 4500);
     assert.deepEqual(charged.missingIngredients, []);
-    const repeated = await s.sales.charge(order.id, key, 500, payments, user);
+    const repeated = await s.sales.charge(order.id, key, { tip: 500, payments, document: 'factura' }, user);
     assert.equal(repeated.saleId, charged.saleId);
     assert.equal(await stockOf(s, item.ingredientId), 64);
     const sale = await s.sales.sale(charged.saleId);
     assert.deepEqual(sale.payments, payments);
+    assert.equal(sale.document, 'factura');
     assert.equal(sale.lines[0].unitCost, 180);
     await s.sales.cancel(charged.saleId, user);
     assert.equal(await stockOf(s, item.ingredientId), 100);
@@ -38,7 +39,7 @@ test('los pagos que no suman el total se rechazan con 422', integration, async (
     const item = await isolatedProduct(s, 1);
     const order = await s.orders.open({ table: null, name: 'Luis' }, user);
     await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: 1 });
-    await assert.rejects(s.sales.charge(order.id, crypto.randomUUID(), 0, [{ medio: 'efectivo', monto: 1 }], user),
+    await assert.rejects(s.sales.charge(order.id, crypto.randomUUID(), { tip: 0, payments: [{ medio: 'efectivo', monto: 1 }] }, user),
       (error: { status?: number }) => error.status === 422);
   } finally { await s.db.destroy(); }
 });
@@ -51,8 +52,9 @@ test('si falta insumo, el cobro no se bloquea y registra el faltante', integrati
     await s.purchases.register({ items: [{ ingredientId: item.ingredientId, quantity: 10, unitCost: 5 }] }, user);
     const order = await s.orders.open({ table: null, name: 'Faltante' }, user);
     await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: 1 });
-    const charged = await s.sales.charge(order.id, crypto.randomUUID(), 0, [{ medio: 'tarjeta', monto: item.price }], user);
+    const charged = await s.sales.charge(order.id, crypto.randomUUID(), { tip: 0, payments: [{ medio: 'tarjeta', monto: item.price }] }, user);
     assert.deepEqual(charged.missingIngredients, [item.ingredientId]);
+    assert.equal((await s.sales.sale(charged.saleId)).document, 'boleta');
     assert.equal(await stockOf(s, item.ingredientId), 0);
     const moves = await s.inventory.movements(item.ingredientId);
     const missing = moves.find((move) => move.reason === 'faltante al cobrar');
@@ -72,8 +74,8 @@ test('dos tablets cobrando a la vez: una sola venta por comanda y el lote se des
     await s.orders.addItem(same.id, { productId: item.productId, presentationId: item.presentationId, quantity: 1 });
     const pay = [{ medio: 'efectivo' as const, monto: item.price }];
     const results = await Promise.allSettled([
-      s.sales.charge(same.id, crypto.randomUUID(), 0, pay, user),
-      s.sales.charge(same.id, crypto.randomUUID(), 0, pay, user),
+      s.sales.charge(same.id, crypto.randomUUID(), { tip: 0, payments: pay }, user),
+      s.sales.charge(same.id, crypto.randomUUID(), { tip: 0, payments: pay }, user),
     ]);
     assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
     const rejected = results.find((result) => result.status === 'rejected') as PromiseRejectedResult;
@@ -83,7 +85,7 @@ test('dos tablets cobrando a la vez: una sola venta por comanda y el lote se des
       await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: 1 });
       return order.id;
     }));
-    await Promise.all(others.map((id) => s.sales.charge(id, crypto.randomUUID(), 0, pay, user)));
+    await Promise.all(others.map((id) => s.sales.charge(id, crypto.randomUUID(), { tip: 0, payments: pay }, user)));
     assert.equal(await stockOf(s, item.ingredientId), 1);
   } finally { await s.db.destroy(); }
 });

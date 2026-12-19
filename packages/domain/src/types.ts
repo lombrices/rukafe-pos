@@ -145,6 +145,9 @@ export interface OpenOrder {
 
 export type PaymentMethod = 'efectivo' | 'tarjeta' | 'transferencia';
 
+/** Documento tributario que pidió el cliente. Solo se registra; la emisión al SII es una fase posterior. */
+export type DocumentType = 'boleta' | 'factura';
+
 export interface SaleLine {
   productId: string;
   presentationId: string;

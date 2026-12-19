@@ -55,6 +55,9 @@ test('los DTO rechazan datos inválidos con 400', integration, async () => {
   await request(app.getHttpServer()).post('/api/v1/comandas').set('Cookie', owner).send({ table: 'uno' }).expect(400);
   await request(app.getHttpServer()).post('/api/v1/inventario/ajustes').set('Cookie', owner)
     .send({ ingredientId: 'no-uuid', quantity: 1, reason: 'x' }).expect(400);
+  await request(app.getHttpServer()).post(`/api/v1/comandas/${crypto.randomUUID()}/cobrar`).set('Cookie', owner)
+    .set('Idempotency-Key', crypto.randomUUID())
+    .send({ tip: 0, payments: [{ medio: 'efectivo', monto: 1000 }], document: 'ticket' }).expect(400);
   await request(app.getHttpServer()).get('/api/v1/comandas?estado=rara').set('Cookie', owner).expect(400);
 });
 

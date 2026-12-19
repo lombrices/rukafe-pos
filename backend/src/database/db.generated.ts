@@ -25,6 +25,8 @@ export type RolUsuario = "barista" | "dueno";
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export type TipoDocumento = "boleta" | "factura";
+
 export type TipoMovimiento = "ajuste" | "anulacion" | "compra" | "merma" | "venta";
 
 export type UnidadMedida = "g" | "ml" | "u";
@@ -238,6 +240,7 @@ export interface Venta {
   numero: Generated<Int8>;
   propina: Generated<number>;
   subtotal: number;
+  tipo_documento: Generated<TipoDocumento>;
   total: number;
   usuario_id: string;
   vendida_en: Generated<Timestamp>;
