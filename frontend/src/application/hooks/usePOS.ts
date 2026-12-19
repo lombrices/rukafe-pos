@@ -4,12 +4,12 @@ import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApiOrder, CatalogResponse, Payment } from '@rukafe/domain/api';
 import type { DocumentType, Guests, Ingredient, Mode, PaymentMethod, Product } from '@rukafe/domain/types';
-import { maxUnits, requirementsFor } from '@rukafe/domain/rules/inventory';
+import { maxUnits, requirementsFor, shortageText, stockShortages } from '@rukafe/domain/rules/inventory';
 import { cartSubtotal, findPresentation, itemKey, itemUnitPrice, presentationsFor, priceFor } from '@rukafe/domain/rules/pricing';
 import { orderLabel } from '@rukafe/domain/rules/orders';
 import { availableToday } from '@rukafe/domain/rules/catalog';
 import { calcTip, type TipChoice } from '@rukafe/domain/rules/tips';
-import { chargeOrder, getCatalog, getIngredients, getOrders, getTables, patch, post, remove } from '../../infrastructure/api';
+import { chargeOrder, getCatalog, getIngredients, getOrders, getTables, patch, post, remove, stockShortageOf } from '../../infrastructure/api';
 import { errorText, useRefresh, useScreenState } from '../session';
 
 const EMPTY_CATALOG: CatalogResponse = { categories: [], lines: [], products: [], optionGroups: [], promosToday: [] };
@@ -104,22 +104,44 @@ export function usePOS() {
   const setOrderCache = (fn: (orders: ApiOrder[]) => ApiOrder[]) =>
     client.setQueryData<ApiOrder[]>(['comandas'], (current) => fn(current ?? []));
 
-  const change = (productId: string, presentationId: string, delta: number, optionIds?: string[]) => {
+  /** Aviso de stock de lo que pediría una línea con la cantidad dada (texto vacío si alcanza). Una línea sin receta nunca falta. */
+  const shortageOf = (productId: string, presentationId: string, optionIds?: string[], qty = 1) => {
+    const need = requirementsFor([{ key: '', productId, presentationId, optionIds, qty }], catalog, mode);
+    const byId = new Map(free.map((i) => [i.id, i]));
+    return shortageText(stockShortages(need, (id) => byId.get(id)?.stock ?? 0).flatMap((s) => {
+      const ing = byId.get(s.ingredientId);
+      return ing ? [{ name: ing.name, unit: ing.unit, needed: s.needed, free: s.free }] : [];
+    }));
+  };
+
+  /** Faltante que la API avisó al agregar: se muestra al usuario, que decide si agrega igual. */
+  const [shortage, setShortage] = useState<{ text: string; retry: () => void } | null>(null);
+
+  const apply = (productId: string, presentationId: string, delta: number, optionIds?: string[], allowShortage = false) => {
     if (!active) return;
-    if (delta > 0 && availability(productId, presentationId, optionIds) < delta) return;
     const key = itemKey(productId, presentationId, optionIds);
     const item = active.items.find((i) => i.key === key);
-    setOrderCache((all) => all.map((o) => o.id !== active.id ? o : {
+    // Si ya se sabe que falta, no se pinta la línea hasta que la API (y el usuario) confirmen.
+    const optimistic = delta < 0 || allowShortage || !shortageOf(productId, presentationId, optionIds, delta);
+    if (optimistic) setOrderCache((all) => all.map((o) => o.id !== active.id ? o : {
       ...o, items: item
         ? o.items.map((i) => i.key === key ? { ...i, qty: i.qty + delta } : i).filter((i) => i.qty > 0)
         : [...o.items, { id: `nuevo-${key}`, key, productId, presentationId, optionIds: optionIds ?? [], qty: delta }],
     }));
+    const extra = allowShortage ? { allowShortage: true } : {};
     const request = delta > 0
-      ? post(`/comandas/${active.id}/items`, { productId, presentationId, optionIds: optionIds ?? [], quantity: delta })
+      ? post(`/comandas/${active.id}/items`, { productId, presentationId, optionIds: optionIds ?? [], quantity: delta, ...extra })
       : item && !item.id.startsWith('nuevo-') ? patch(`/comandas/${active.id}/items/${item.id}`, { quantity: Math.max(0, item.qty + delta) }) : Promise.resolve();
-    request.then(() => client.invalidateQueries({ queryKey: ['comandas'] }), fail)
-      .then(() => client.invalidateQueries({ queryKey: ['inventario'] }));
+    request.then(() => client.invalidateQueries({ queryKey: ['comandas'] }), (error) => {
+      const missing = stockShortageOf(error);
+      if (!missing) return fail(error);
+      void client.invalidateQueries({ queryKey: ['comandas'] });
+      setShortage({ text: missing.message, retry: () => apply(productId, presentationId, delta, optionIds, true) });
+    }).then(() => client.invalidateQueries({ queryKey: ['inventario'] }));
   };
+  /** Agregar revisa antes el stock en la API: si no alcanza avisa en vez de agregar. Quitar no revisa nada. */
+  const change = (productId: string, presentationId: string, delta: number, optionIds?: string[]) =>
+    apply(productId, presentationId, delta, optionIds);
 
   /** Una comanda que quedó vacía se cierra sola al salir de ella, como en el prototipo. */
   const dropIfEmpty = (keep?: string | null) => {
@@ -195,7 +217,10 @@ export function usePOS() {
       remove(`/comandas/${active.id}`).then(() => refresh(['comandas', 'mesas', 'inventario']), fail);
     },
     mode,
-    products, availability, priceOf, qtyInOrder, change,
+    products, availability, shortageOf, shortage,
+    confirmShortage: () => { const pending = shortage; setShortage(null); pending?.retry(); },
+    dismissShortage: () => setShortage(null),
+    priceOf, qtyInOrder, change,
     units: active?.items.reduce((s, i) => s + i.qty, 0) ?? 0,
     subtotal, tip, total,
     tipChoice, setTipChoice,
