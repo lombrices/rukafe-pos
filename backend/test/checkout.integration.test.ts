@@ -100,3 +100,18 @@ test('ajuste suma un lote y la merma descuenta FIFO sin pasar del stock', integr
     assert.deepEqual((await s.inventory.movements(item.ingredientId)).map((move) => move.type).sort(), ['ajuste', 'merma']);
   } finally { await s.db.destroy(); }
 });
+
+test('los lotes con vencimiento se listan con saldo, fecha de compra y en orden FIFO', integration, async () => {
+  const s = services();
+  try {
+    const user = await userId(s.db);
+    const { id } = await s.inventory.create({ name: `Crema prueba ${crypto.randomUUID().slice(0, 8)}`, unit: 'ml', minStock: 1, perishable: true });
+    await s.purchases.register({ items: [{ ingredientId: id, quantity: 500, unitCost: 5, expires: '2031-03-10' }] }, user);
+    await s.purchases.register({ items: [{ ingredientId: id, quantity: 300, unitCost: 5, expires: '2031-03-02' }] }, user);
+    await s.purchases.register({ items: [{ ingredientId: id, quantity: 200, unitCost: 5, expires: '2031-03-20' }] }, user);
+    await s.inventory.adjust(id, -300, 'se cortó', user); // la merma agota el lote que vence antes
+    const lots = (await s.inventory.ingredients()).find((item) => item.id === id)!.lots;
+    assert.deepEqual(lots.map((lot) => [lot.expires, lot.qty]), [['2031-03-10', 500], ['2031-03-20', 200]]);
+    assert.ok(lots.every((lot) => lot.id && lot.receivedAt && !Number.isNaN(Date.parse(lot.receivedAt))));
+  } finally { await s.db.destroy(); }
+});

@@ -91,8 +91,12 @@ export type Unit = 'g' | 'ml' | 'u';
 
 /** Lote con vencimiento, solo para perecibles. */
 export interface Lot {
+  /** id del lote en la base de datos (las reglas locales pueden crear lotes sin id). */
+  id?: string;
   qty: number;
   expires: string; // YYYY-MM-DD
+  /** Fecha y hora en que se recibió el lote (ISO); la API la entrega para mostrar la fecha de compra. */
+  receivedAt?: string;
 }
 
 export interface Ingredient {
