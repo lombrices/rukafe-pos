@@ -13,15 +13,20 @@ export class AdicionalesService {
         recipe: recipes.filter((line) => line.opcion_id === option.id)
           .map((line) => ({ ingredientId: line.insumo_id, qty: Number(line.cantidad) })) })) }));
   }
-  async save(input: GroupInput) {
+  async save(input: GroupInput): Promise<OptionGroup> {
     if (!input.name.trim() || !Number.isInteger(input.min) || !Number.isInteger(input.max) ||
       input.min < 0 || input.max < input.min || input.max > input.options.length ||
       new Set(input.options.map((option) => option.name.trim().toLowerCase())).size !== input.options.length ||
       input.options.some((option) => !option.name.trim() || !Number.isInteger(option.price) || option.price < 0 ||
         option.recipe.some((line) => !(line.qty > 0)))) throw new BadRequestException('Grupo de adicionales inválido');
-    const result = await this.repo.save(input);
+    const group = { ...input, name: input.name.trim(),
+      options: input.options.map((option) => ({ ...option, name: option.name.trim() })) };
+    const result = await this.repo.save(group);
     if (!result) throw new NotFoundException('Grupo no encontrado');
-    return result;
+    // Devuelve el grupo tal como quedó, para que la Carta lo muestre sin recargar todo el catálogo.
+    return { id: result.id, name: group.name, min: group.min, max: group.max,
+      options: group.options.map((option, index) => ({ id: result.optionIds[index], name: option.name,
+        price: option.price, recipe: option.recipe.map((line) => ({ ingredientId: line.ingredientId, qty: line.qty })) })) };
   }
   async disable(id: string) {
     const result = await this.repo.disable(id);
