@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { Kysely, type Transaction } from 'kysely';
+import { Kysely, sql, type Transaction } from 'kysely';
 import { InjectDb } from '../../database/database.module.js';
 import type { Database } from '../../database/db.types.js';
 
@@ -26,42 +26,57 @@ export class AdicionalesRepository {
       .where('opcion_id', 'in', options.map((option) => option.id)).execute() : [];
     return { groups, options, recipes };
   }
+  /**
+   * Guarda el grupo con un número fijo de consultas, sin importar cuántos adicionales tenga:
+   * con Supabase cada consulta es un viaje de red, así que nada va de a una por opción.
+   * Devuelve el id del grupo y el id de cada adicional, en el mismo orden de `input.options`.
+   */
   save(input: GroupInput) {
     return this.db.transaction().execute(async (tx) => {
-      let id = input.id;
-      if (id) {
-        const old = await tx.selectFrom('grupo_opcion').select('id').where('id', '=', id).executeTakeFirst();
-        if (!old) return null;
-        await tx.updateTable('grupo_opcion').set({ nombre: input.name, min_sel: input.min,
-          max_sel: input.max, activo: true }).where('id', '=', id).execute();
-      } else {
-        const created = await tx.insertInto('grupo_opcion').values({ nombre: input.name, min_sel: input.min,
-          max_sel: input.max, activo: true }).returning('id').executeTakeFirstOrThrow();
-        id = created.id;
-      }
-      const oldOptions = await tx.selectFrom('opcion').selectAll().where('grupo_opcion_id', '=', id).execute();
-      const kept = new Set<string>();
-      for (const option of input.options) {
-        const existing = oldOptions.find((row) => row.id === option.id);
-        let optionId: string;
-        if (existing) {
-          optionId = existing.id;
-          await tx.updateTable('opcion').set({ nombre: option.name, monto: option.price, activo: true })
-            .where('id', '=', optionId).execute();
-        } else {
-          const created = await tx.insertInto('opcion').values({ grupo_opcion_id: id, nombre: option.name,
-            monto: option.price, activo: true }).returning('id').executeTakeFirstOrThrow();
-          optionId = created.id;
-        }
-        kept.add(optionId);
-        await tx.deleteFrom('opcion_receta_linea').where('opcion_id', '=', optionId).execute();
-        for (const line of option.recipe) await tx.insertInto('opcion_receta_linea').values({
-          opcion_id: optionId, insumo_id: line.ingredientId, cantidad: line.qty }).execute();
-      }
-      const removed = oldOptions.filter((row) => row.activo && !kept.has(row.id)).map((row) => row.id);
+      const values = { nombre: input.name, min_sel: input.min, max_sel: input.max, activo: true };
+      const group = input.id
+        ? await tx.updateTable('grupo_opcion').set(values).where('id', '=', input.id).returning('id').executeTakeFirst()
+        : await tx.insertInto('grupo_opcion').values(values).returning('id').executeTakeFirstOrThrow();
+      if (!group) return null;
+      const id = group.id;
+      const oldOptions = input.id
+        ? await tx.selectFrom('opcion').select(['id', 'nombre', 'activo']).where('grupo_opcion_id', '=', id).execute()
+        : [];
+      // Primero se respetan los ids que manda el editor; un adicional sin id reutiliza la fila
+      // que tenga su mismo nombre (por ejemplo uno quitado antes), porque el nombre es único por grupo.
+      const claimed = new Set<string>();
+      const optionIds = input.options.map((option) => {
+        const match = option.id && oldOptions.find((row) => row.id === option.id);
+        if (match) claimed.add(match.id);
+        return match ? match.id : undefined;
+      });
+      input.options.forEach((option, index) => {
+        if (optionIds[index]) return;
+        const match = oldOptions.find((row) => !claimed.has(row.id) && row.nombre === option.name);
+        if (match) { claimed.add(match.id); optionIds[index] = match.id; }
+      });
+      const removed = oldOptions.filter((row) => row.activo && !claimed.has(row.id)).map((row) => row.id);
       if (await this.usedInOpenOrder(tx, removed)) throw new ConflictException('Adicional usado en comanda abierta');
       if (removed.length) await tx.updateTable('opcion').set({ activo: false }).where('id', 'in', removed).execute();
-      return { id };
+      const updates = input.options.flatMap((option, index) => optionIds[index]
+        ? [sql`(${optionIds[index]}::uuid, ${option.name}::text, ${option.price}::integer)`] : []);
+      if (updates.length) {
+        await sql`UPDATE opcion SET nombre = v.nombre, monto = v.monto, activo = true
+          FROM (VALUES ${sql.join(updates)}) AS v(id, nombre, monto) WHERE opcion.id = v.id`.execute(tx);
+      }
+      const fresh = input.options.filter((_, index) => !optionIds[index]);
+      if (fresh.length) {
+        const created = await tx.insertInto('opcion').values(fresh.map((option) => ({ grupo_opcion_id: id,
+          nombre: option.name, monto: option.price, activo: true }))).returning(['id', 'nombre']).execute();
+        const byName = new Map(created.map((row) => [row.nombre, row.id]));
+        input.options.forEach((option, index) => { optionIds[index] ??= byName.get(option.name); });
+      }
+      const ids = optionIds as string[];
+      if (claimed.size) await tx.deleteFrom('opcion_receta_linea').where('opcion_id', 'in', [...claimed]).execute();
+      const lines = input.options.flatMap((option, index) => option.recipe.map((line) => ({
+        opcion_id: ids[index], insumo_id: line.ingredientId, cantidad: line.qty })));
+      if (lines.length) await tx.insertInto('opcion_receta_linea').values(lines).execute();
+      return { id, optionIds: ids };
     });
   }
   async disable(id: string) {

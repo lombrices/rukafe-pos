@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { ApiOrder, CatalogResponse, OrderState } from '@rukafe/domain/api';
+import { STOCK_SHORTAGE, type ApiOrder, type CatalogResponse, type OrderState, type StockShortage } from '@rukafe/domain/api';
 import type { Guests } from '@rukafe/domain/types';
 import { availableToday } from '@rukafe/domain/rules/catalog';
+import { requirementsFor, requirementsForOrders, shortageText, stockShortages } from '@rukafe/domain/rules/inventory';
 import { cartSubtotal, itemKey, priceFor } from '@rukafe/domain/rules/pricing';
 import type { Transaction } from 'kysely';
 import type { Database } from '../../database/db.types.js';
@@ -13,6 +14,9 @@ export class ComandasService {
   constructor(private readonly repo: ComandasRepository, private readonly carta: CartaService) {}
   async list(state: OrderState = 'abierta', catalog?: CatalogResponse): Promise<ApiOrder[]> {
     const [snapshot, carta] = await Promise.all([this.repo.snapshot(state), catalog ?? this.carta.getCarta()]);
+    return this.toOrders(snapshot, carta);
+  }
+  private toOrders(snapshot: Awaited<ReturnType<ComandasRepository['snapshot']>>, carta: CatalogResponse): ApiOrder[] {
     const productByPresentation = new Map(carta.products.flatMap((product) =>
       product.presentations.map((presentation) => [presentation.id, product.id] as const)));
     const optionIdsByItem = new Map<string, string[]>();
@@ -52,7 +56,8 @@ export class ComandasService {
     if (!found?.activa) throw new BadRequestException('Mesa no disponible');
     return { tableId: found.id, name: name?.trim() || null, mode: 'servir' as const, guests: { adults, children } };
   }
-  async addItem(orderId: string, data: { productId: string; presentationId: string; optionIds?: string[]; quantity: number }) {
+  async addItem(orderId: string, data: { productId: string; presentationId: string; optionIds?: string[]; quantity: number },
+    allowShortage = false) {
     const order = await this.repo.get(orderId);
     if (!order || order.estado !== 'abierta') throw new ConflictException('Comanda no abierta');
     const carta = await this.carta.getCarta();
@@ -75,15 +80,53 @@ export class ComandasService {
     const allowed = new Set(carta.optionGroups.filter((group) => product.optionGroupIds.includes(group.id))
       .flatMap((group) => group.options.map((option) => option.id)));
     if (optionIds.some((id) => !allowed.has(id))) throw new UnprocessableEntityException('Adicional no permitido');
-    const id = await this.repo.addItem(orderId, product.promo ? null : data.presentationId,
-      product.promo ? product.id : null, optionIds, data.quantity);
-    if (!id) throw new ConflictException('Comanda no abierta');
-    return { id };
+    const presentationKey = product.promo ? product.id : data.presentationId;
+    const line = { key: '', productId: product.id, presentationId: presentationKey, optionIds, qty: data.quantity };
+    return this.repo.transaction(async (tx) => {
+      await this.repo.lockStock(tx);
+      const locked = await this.repo.lock(tx, orderId);
+      if (!locked || locked.estado !== 'abierta') throw new ConflictException('Comanda no abierta');
+      if (!allowShortage) await this.assertStock(tx, carta, locked.modalidad, [line]);
+      const id = await this.repo.addItem(tx, orderId, product.promo ? null : data.presentationId,
+        product.promo ? product.id : null, optionIds, data.quantity);
+      return { id };
+    });
   }
-  async setQuantity(orderId: string, itemId: string, quantity: number) {
-    const ok = await this.repo.setQuantity(orderId, itemId, quantity);
-    if (!ok) throw new NotFoundException('Línea o comanda no encontrada');
-    return { ok: true };
+  async setQuantity(orderId: string, itemId: string, quantity: number, allowShortage = false) {
+    const carta = await this.carta.getCarta();
+    return this.repo.transaction(async (tx) => {
+      await this.repo.lockStock(tx);
+      const locked = await this.repo.lock(tx, orderId);
+      if (!locked || locked.estado !== 'abierta') throw new NotFoundException('Línea o comanda no encontrada');
+      const current = (await this.itemsForCheckout(tx, orderId, carta)).find((item) => item.id === itemId);
+      if (!current) throw new NotFoundException('Línea o comanda no encontrada');
+      // Solo lo que se suma por encima de lo que la línea ya tenía comprometido.
+      if (!allowShortage && quantity > current.qty) {
+        await this.assertStock(tx, carta, locked.modalidad, [{ ...current, qty: quantity - current.qty }]);
+      }
+      await this.repo.setQuantity(tx, itemId, quantity);
+      return { ok: true };
+    });
+  }
+  /**
+   * Compara lo que piden las líneas con el stock libre (lotes menos lo comprometido en comandas abiertas).
+   * Sin receta no hay faltante. Responde 409 con los insumos que no alcanzan.
+   */
+  private async assertStock(tx: Transaction<Database>, carta: CatalogResponse, mode: 'servir' | 'llevar',
+    lines: { key: string; productId: string; presentationId: string; optionIds: string[]; qty: number }[]) {
+    const need = requirementsFor(lines, carta, mode);
+    if (!need.size) return;
+    const [rows, snapshot] = await Promise.all([this.repo.stock(tx, [...need.keys()]), this.repo.snapshot('abierta', tx)]);
+    const committed = requirementsForOrders(this.toOrders(snapshot, carta), carta);
+    const info = new Map(rows.map((row) => [row.id, row]));
+    const shortages: StockShortage[] = stockShortages(need, (id) => Number(info.get(id)?.stock ?? 0) - (committed.get(id) ?? 0))
+      .flatMap(({ ingredientId, needed, free }) => {
+        const row = info.get(ingredientId);
+        return row ? [{ ingredientId, name: row.nombre, unit: row.unidad, needed, free }] : [];
+      });
+    if (shortages.length) {
+      throw new ConflictException({ statusCode: 409, code: STOCK_SHORTAGE, message: shortageText(shortages), shortages });
+    }
   }
   async cancel(id: string) {
     if (!await this.repo.cancel(id)) throw new ConflictException('Comanda no abierta');

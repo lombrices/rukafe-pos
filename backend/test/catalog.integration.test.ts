@@ -50,3 +50,37 @@ test('eliminar producto lo archiva sin borrar sus presentaciones ni permitir rea
       await assert.rejects(() => write.setActive(created.id, true), { name: 'NotFoundException' });
     } finally { await db.destroy(); }
   });
+
+test('guardar adicionales en lote devuelve el grupo con sus ids y reutiliza el nombre de uno quitado',
+  integration, async () => {
+    const { db, carta, inventory, groups } = services();
+    try {
+      const suffix = crypto.randomUUID().slice(0, 8);
+      const ingredient = await inventory.create({ name: `Insumo adicional ${suffix}`, unit: 'ml', minStock: 1, perishable: false });
+      const recipe = [{ ingredientId: ingredient.id, qty: 15 }];
+      const created = await groups.save({ name: ` Syrups ${suffix} `, min: 0, max: 2, options: [
+        { name: 'Vainilla', price: 500, recipe }, { name: 'Caramelo ', price: 600, recipe: [] }] });
+      assert.equal(created.name, `Syrups ${suffix}`);
+      assert.deepEqual(created.options.map((option) => option.name), ['Vainilla', 'Caramelo']);
+      assert.ok(created.options.every((option) => option.id));
+      const [vainilla, caramelo] = created.options;
+      // Agrega uno, quita Caramelo y cambia la receta y el precio de Vainilla.
+      const edited = await groups.save({ id: created.id, name: created.name, min: 0, max: 2, options: [
+        { id: vainilla.id, name: 'Vainilla', price: 700, recipe: [{ ingredientId: ingredient.id, qty: 20 }] },
+        { name: 'Avellana', price: 500, recipe }] });
+      assert.equal(edited.options[0].id, vainilla.id);
+      const stored = (await carta.getCarta()).optionGroups.find((group) => group.id === created.id);
+      assert.ok(stored);
+      assert.deepEqual(stored.options.map((option) => [option.name, option.price, option.recipe]).sort(),
+        [['Avellana', 500, recipe], ['Vainilla', 700, [{ ingredientId: ingredient.id, qty: 20 }]]]);
+      // Volver a agregar Caramelo, sin id, reactiva su fila en vez de chocar con el nombre único.
+      const again = await groups.save({ id: created.id, name: created.name, min: 0, max: 3, options: [
+        ...edited.options, { name: 'Caramelo', price: 650, recipe: [] }] });
+      assert.equal(again.options[2].id, caramelo.id);
+      const rows = await db.selectFrom('opcion').select(['nombre', 'activo', 'monto']).where('grupo_opcion_id', '=', created.id)
+        .orderBy('nombre').execute();
+      assert.deepEqual(rows, [{ nombre: 'Avellana', activo: true, monto: 500 }, { nombre: 'Caramelo', activo: true, monto: 650 },
+        { nombre: 'Vainilla', activo: true, monto: 700 }]);
+      await groups.disable(created.id);
+    } finally { await db.destroy(); }
+  });

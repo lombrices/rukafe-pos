@@ -27,6 +27,12 @@ export interface ApiTable { id: string; numero: number; activa: boolean; comanda
 export interface Payment { medio: PaymentMethod; monto: number }
 /** `document` es opcional en el contrato: si no viene, la venta queda como boleta. */
 export interface ChargeRequest { tip: number; payments: Payment[]; document?: DocumentType }
+/** Insumo que no alcanza al agregar a una comanda: lo que pide la línea frente al stock libre. */
+export interface StockShortage { ingredientId: string; name: string; unit: Ingredient['unit']; needed: number; free: number }
+/** Código del 409 que devuelve la API cuando falta stock al agregar; se reintenta con allowShortage. */
+export const STOCK_SHORTAGE = 'stock_insuficiente';
+export interface StockShortageError { statusCode: 409; code: typeof STOCK_SHORTAGE; message: string; shortages: StockShortage[] }
+
 export interface ChargeResult { saleId: string; numero: number; total: number; changedIngredients: string[]; missingIngredients: string[] }
 
 export interface ApiSale extends Sale { numero: number; payments: Payment[]; document: DocumentType }

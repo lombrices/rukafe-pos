@@ -40,6 +40,7 @@ export function useCatalog() {
   const activeRequests = useRef(new Set<string>());
   const [updatingActiveIds, setUpdatingActiveIds] = useState<Set<string>>(() => new Set());
   const [pendingActive, setPendingActive] = useState<Map<string, boolean>>(() => new Map());
+  const [savingGroupIds, setSavingGroupIds] = useState<Set<string>>(() => new Set());
   const catalog = catalogQuery.data ?? EMPTY;
   const visibleProducts = useMemo(() => catalog.products.filter((product) =>
     !product.archived && !removingIds.has(product.id)).map((product) => {
@@ -175,6 +176,66 @@ export function useCatalog() {
     }
   };
 
+  /** Cambia solo los grupos de adicionales en el caché de la carta, sin pedirla entera otra vez. */
+  const updateGroups = (change: (current: CatalogResponse) => Partial<CatalogResponse>) =>
+    queryClient.setQueryData<CatalogResponse>(['carta'], (current) => current && { ...current, ...change(current) });
+
+  /**
+   * El grupo aparece al tiro con lo escrito; al responder la API se reemplaza por el guardado
+   * (con sus ids reales). Si falla, la carta se vuelve a pedir y queda el error visible.
+   */
+  const saveOptionGroup = async (g: OptionGroup) => {
+    const id = knownId(g.id);
+    const tempId = id ?? `nuevo-${crypto.randomUUID()}`;
+    const body = { name: g.name.trim(), min: g.min, max: g.max,
+      options: g.options.map((o) => ({ id: knownId(o.id), name: o.name.trim(), price: o.price, recipe: o.recipe })) };
+    const draft: OptionGroup = { ...body, id: tempId, options: body.options.map((o) => ({ ...o, id: o.id ?? '' })) };
+    const replace = (groupId: string, next: OptionGroup) => updateGroups((current) => ({
+      optionGroups: current.optionGroups.some((group) => group.id === groupId)
+        ? current.optionGroups.map((group) => group.id === groupId ? next : group)
+        : [...current.optionGroups, next],
+    }));
+    setError(null);
+    setSavingGroupIds((current) => new Set(current).add(tempId));
+    await queryClient.cancelQueries({ queryKey: ['carta'] });
+    replace(tempId, draft);
+    try {
+      const saved = await (id ? patch<OptionGroup>(`/adicionales/grupos/${id}`, body) : post<OptionGroup>('/adicionales/grupos', body));
+      replace(tempId, saved);
+      // Las recetas y precios de adicionales pesan en lo comprometido y en los subtotales: se refrescan de fondo.
+      void refresh(['inventario', 'comandas']);
+      return saved;
+    } catch (cause) {
+      setError(errorText(cause));
+      void refresh(['carta']);
+      return undefined;
+    } finally {
+      setSavingGroupIds((current) => {
+        const next = new Set(current);
+        next.delete(tempId);
+        return next;
+      });
+    }
+  };
+  const removeOptionGroup = async (id: string) => {
+    setError(null);
+    await queryClient.cancelQueries({ queryKey: ['carta'] });
+    updateGroups((current) => ({
+      optionGroups: current.optionGroups.filter((group) => group.id !== id),
+      products: current.products.map((product) => product.optionGroupIds.includes(id)
+        ? { ...product, optionGroupIds: product.optionGroupIds.filter((groupId) => groupId !== id) } : product),
+    }));
+    try {
+      const result = await remove(`/adicionales/grupos/${id}`);
+      void refresh(['inventario', 'comandas']);
+      return result;
+    } catch (cause) {
+      setError(errorText(cause));
+      void refresh(['carta']);
+      return undefined;
+    }
+  };
+
   return {
     loading: catalogQuery.isPending || ingredientsQuery.isPending,
     loadError: catalogQuery.error ?? ingredientsQuery.error,
@@ -200,13 +261,12 @@ export function useCatalog() {
     removeProduct,
     setActive,
     isUpdatingActive: (id: string) => updatingActiveIds.has(id),
-    saveOptionGroup: (g: OptionGroup) => {
-      const id = knownId(g.id);
-      const body = { name: g.name.trim(), min: g.min, max: g.max,
-        options: g.options.map((o) => ({ id: knownId(o.id), name: o.name.trim(), price: o.price, recipe: o.recipe })) };
-      return write(() => id ? patch(`/adicionales/grupos/${id}`, body) : post('/adicionales/grupos', body));
-    },
-    removeOptionGroup: (id: string) => write(() => remove(`/adicionales/grupos/${id}`)),
+    saveOptionGroup,
+    removeOptionGroup,
+    /** Grupo que se está guardando: se ve con lo escrito, pero no se edita hasta que la API responda. */
+    isSavingGroup: (id: string) => savingGroupIds.has(id),
+    /** Grupo nuevo que todavía no tiene id de la base: un producto aún no puede ofrecerlo. */
+    isUnsavedGroup: (id: string) => !knownId(id),
     groupUsage: (id: string) => visibleProducts.filter((p) => p.optionGroupIds.includes(id)).length,
     promos,
     promosToday: promos.filter((p) => p.active && availableToday(p, today)),

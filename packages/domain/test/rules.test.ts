@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../fixtures/seed';
-import { consume, purchase, requirementsFor } from '../src/rules/inventory';
+import { consume, purchase, requirementsFor, shortageText, stockShortages } from '../src/rules/inventory';
 import { calcTip } from '../src/rules/tips';
 import { generateIdeas, pickPhoto, planWeek } from '../src/rules/suggestions';
 import { ymd } from '../src/rules/dates';
@@ -225,5 +225,20 @@ describe('períodos del Dashboard', () => {
     expect(delta(10, 0)).toBeNull();
     expect(weekdayWindow('2026-12-19', '2026-12-19')).toEqual({ from: '2026-11-21', to: '2026-12-18' });
     expect(weekdayWindow('2026-11-30', '2026-12-19')).toEqual({ from: '2026-11-03', to: '2026-11-30' });
+  });
+});
+
+describe('stock al agregar a la comanda', () => {
+  const free = new Map([['leche', 300], ['cafe', 50]]);
+  const freeOf = (id: string) => free.get(id) ?? 0;
+  it('marca los insumos que no alcanzan y no los que sí', () => {
+    const found = stockShortages(new Map([['leche', 450], ['cafe', 20]]), freeOf);
+    expect(found).toEqual([{ ingredientId: 'leche', needed: 450, free: 300 }]);
+  });
+  it('una línea sin receta nunca falta', () => expect(stockShortages(new Map(), freeOf)).toEqual([]));
+  it('lo justo alcanza', () => expect(stockShortages(new Map([['leche', 300]]), freeOf)).toEqual([]));
+  it('el texto dice cuánto queda y cuánto se necesita', () => {
+    expect(shortageText([{ name: 'Leche', unit: 'ml', needed: 450, free: 300 }])).toBe('No alcanza Leche (quedan 300 ml, se necesitan 450 ml)');
+    expect(shortageText([])).toBe('');
   });
 });

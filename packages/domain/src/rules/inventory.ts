@@ -30,6 +30,22 @@ export const shortages = (req: Map<string, number>, ingredients: Ingredient[]) =
     return ing && ing.stock < qty ? [{ ingredient: ing, needed: qty }] : [];
   });
 
+/**
+ * Insumos cuyo stock libre (lotes menos lo comprometido en comandas abiertas) no alcanza
+ * para lo que pide una línea. Una línea sin receta nunca falta.
+ */
+export const stockShortages = (need: Map<string, number>, freeOf: (ingredientId: string) => number) =>
+  [...need].flatMap(([ingredientId, needed]) => {
+    const free = freeOf(ingredientId);
+    // Tolerancia para los decimales de numeric(12,3).
+    return needed - free > 1e-6 ? [{ ingredientId, needed, free }] : [];
+  });
+
+/** Texto del aviso: "No alcanza Leche (quedan 300 ml, se necesitan 450 ml)". */
+export const shortageText = (items: { name: string; unit: Ingredient['unit']; needed: number; free: number }[]) =>
+  items.length === 0 ? '' : `No alcanza ${items.map((s) =>
+    `${s.name} (quedan ${fmtQty(Math.max(0, s.free), s.unit)}, se necesitan ${fmtQty(s.needed, s.unit)})`).join(', ')}`;
+
 /** Cuántas unidades se pueden preparar de una línea con el stock actual. 0 si no se vende en esa modalidad. */
 export const maxUnits = (
   catalog: Catalog,

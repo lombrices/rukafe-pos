@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import type { Database } from '../src/database/db.types.js';
+import { AdicionalesRepository } from '../src/modules/adicionales/adicionales.repository.js';
+import { AdicionalesService } from '../src/modules/adicionales/adicionales.service.js';
 import { CartaRepository } from '../src/modules/carta/carta.repository.js';
 import { CartaService } from '../src/modules/carta/carta.service.js';
 import { CartaWriteRepository } from '../src/modules/carta/carta-write.repository.js';
@@ -30,7 +32,8 @@ export function services() {
   const purchases = new ComprasService(new ComprasRepository(db));
   const sales = new CobrosService(new CobrosRepository(db), orders, carta, inventory);
   const dashboard = new DashboardService(new DashboardRepository(db));
-  return { db, carta, cartaWrite, orders, inventory, purchases, sales, dashboard };
+  const groups = new AdicionalesService(new AdicionalesRepository(db));
+  return { db, carta, cartaWrite, orders, inventory, purchases, sales, dashboard, groups };
 }
 
 /** Crea un insumo y un producto que consume `qty` de él, para aislar cada prueba del resto de la carta. */

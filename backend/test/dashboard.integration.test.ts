@@ -17,7 +17,8 @@ const moveSale = (s: S, saleId: string, day: string, time: string) =>
 async function sell(s: S, user: string, item: { productId: string; presentationId: string; price: number }, qty: number,
   opts: { table?: number; tip?: number; medio?: 'efectivo' | 'tarjeta'; document?: 'boleta' | 'factura' } = {}) {
   const order = await s.orders.open(opts.table ? { table: opts.table, adults: 2, children: 1 } : { table: null, name: 'Dashboard' }, user);
-  await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: qty });
+  // Como en Vender: se agrega igual aunque falte stock, para registrar el faltante al cobrar.
+  await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: qty }, true);
   const total = item.price * qty + (opts.tip ?? 0);
   return s.sales.charge(order.id, crypto.randomUUID(), { tip: opts.tip ?? 0, payments: [{ medio: opts.medio ?? 'efectivo', monto: total }],
     document: opts.document }, user);

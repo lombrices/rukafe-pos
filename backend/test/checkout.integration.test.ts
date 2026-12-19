@@ -38,7 +38,7 @@ test('los pagos que no suman el total se rechazan con 422', integration, async (
     const user = await userId(s.db);
     const item = await isolatedProduct(s, 1);
     const order = await s.orders.open({ table: null, name: 'Luis' }, user);
-    await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: 1 });
+    await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: 1 }, true);
     await assert.rejects(s.sales.charge(order.id, crypto.randomUUID(), { tip: 0, payments: [{ medio: 'efectivo', monto: 1 }] }, user),
       (error: { status?: number }) => error.status === 422);
   } finally { await s.db.destroy(); }
@@ -51,7 +51,7 @@ test('si falta insumo, el cobro no se bloquea y registra el faltante', integrati
     const item = await isolatedProduct(s, 30);
     await s.purchases.register({ items: [{ ingredientId: item.ingredientId, quantity: 10, unitCost: 5 }] }, user);
     const order = await s.orders.open({ table: null, name: 'Faltante' }, user);
-    await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: 1 });
+    await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: 1 }, true);
     const charged = await s.sales.charge(order.id, crypto.randomUUID(), { tip: 0, payments: [{ medio: 'tarjeta', monto: item.price }] }, user);
     assert.deepEqual(charged.missingIngredients, [item.ingredientId]);
     assert.equal((await s.sales.sale(charged.saleId)).document, 'boleta');
@@ -115,5 +115,44 @@ test('los lotes con vencimiento se listan con saldo, fecha de compra y en orden 
     const lots = (await s.inventory.ingredients()).find((item) => item.id === id)!.lots;
     assert.deepEqual(lots.map((lot) => [lot.expires, lot.qty]), [['2031-03-10', 500], ['2031-03-20', 200]]);
     assert.ok(lots.every((lot) => lot.id && lot.receivedAt && !Number.isNaN(Date.parse(lot.receivedAt))));
+  } finally { await s.db.destroy(); }
+});
+
+test('agregar a la comanda revisa el stock libre: avisa con 409 y permite confirmar', integration, async () => {
+  const s = services();
+  try {
+    const user = await userId(s.db);
+    const item = await isolatedProduct(s, 30);
+    await s.purchases.register({ items: [{ ingredientId: item.ingredientId, quantity: 100, unitCost: 5 }] }, user);
+    const line = { productId: item.productId, presentationId: item.presentationId };
+    const first = await s.orders.open({ table: null, name: 'Uno' }, user);
+    await s.orders.addItem(first.id, { ...line, quantity: 3 });
+    // Quedan 10 libres: pedir 1 (30) no alcanza, y la comanda no cambia.
+    const second = await s.orders.open({ table: null, name: 'Dos' }, user);
+    await assert.rejects(s.orders.addItem(second.id, { ...line, quantity: 1 }), (error: { status?: number; response?: { code?: string; shortages?: { free: number; needed: number }[] } }) =>
+      error.status === 409 && error.response?.code === 'stock_insuficiente' && error.response.shortages?.[0].free === 10 && error.response.shortages[0].needed === 30);
+    assert.equal((await s.orders.list()).find((order) => order.id === second.id)?.items.length, 0);
+    // Confirmando, se agrega igual.
+    await s.orders.addItem(second.id, { ...line, quantity: 1 }, true);
+    assert.equal((await s.orders.list()).find((order) => order.id === second.id)?.items[0].qty, 1);
+    // Subir la cantidad de una línea también revisa; bajarla no.
+    const itemId = (await s.orders.list()).find((order) => order.id === first.id)!.items[0].id;
+    await assert.rejects(s.orders.setQuantity(first.id, itemId, 4), (error: { status?: number }) => error.status === 409);
+    await s.orders.setQuantity(first.id, itemId, 2);
+    await s.orders.setQuantity(first.id, itemId, 4, true);
+  } finally { await s.db.destroy(); }
+});
+
+test('un producto sin receta siempre se puede agregar', integration, async () => {
+  const s = services();
+  try {
+    const user = await userId(s.db);
+    const category = (await s.carta.getCarta()).categories.find((row) => row.id !== 'promociones')!;
+    const product = await s.cartaWrite.saveProduct({ name: `Sin receta ${crypto.randomUUID().slice(0, 8)}`, categoryId: category.id,
+      seasonal: false, active: true, optionGroupIds: [], presentations: [{ name: 'Unidad', prices: { servir: 1000, llevar: 1000 }, recipe: { servir: [] } }] });
+    const presentation = (await s.carta.getCarta()).products.find((row) => row.id === product.id)!.presentations[0];
+    const order = await s.orders.open({ table: null, name: 'Sin receta' }, user);
+    await s.orders.addItem(order.id, { productId: product.id, presentationId: presentation.id, quantity: 5 });
+    assert.equal((await s.orders.list()).find((row) => row.id === order.id)?.items[0].qty, 5);
   } finally { await s.db.destroy(); }
 });
