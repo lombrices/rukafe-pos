@@ -97,7 +97,11 @@ CREATE TABLE comanda (
   nombre_cliente text, modalidad modalidad NOT NULL, estado estado_comanda NOT NULL DEFAULT 'abierta',
   abierta_en timestamptz NOT NULL DEFAULT now(), cerrada_en timestamptz,
   usuario_id uuid NOT NULL REFERENCES usuario(id),
-  CONSTRAINT comanda_ubicacion CHECK (mesa_id IS NOT NULL OR modalidad = 'llevar')
+  adultos integer CHECK (adultos > 0), ninos integer CHECK (ninos >= 0),
+  CONSTRAINT comanda_ubicacion CHECK (mesa_id IS NOT NULL OR modalidad = 'llevar'),
+  -- Personas en la mesa (para estadísticas): obligatorias al servir, vacías para llevar.
+  CONSTRAINT comanda_personas CHECK (CASE WHEN modalidad = 'servir' THEN adultos IS NOT NULL AND ninos IS NOT NULL
+    ELSE adultos IS NULL AND ninos IS NULL END)
 );
 CREATE UNIQUE INDEX comanda_mesa_abierta ON comanda(mesa_id) WHERE estado = 'abierta';
 CREATE TABLE comanda_item (

@@ -40,11 +40,13 @@ export interface Categoria {
 
 export interface Comanda {
   abierta_en: Generated<Timestamp>;
+  adultos: number | null;
   cerrada_en: Timestamp | null;
   estado: Generated<EstadoComanda>;
   id: Generated<string>;
   mesa_id: string | null;
   modalidad: Modalidad;
+  ninos: number | null;
   nombre_cliente: string | null;
   usuario_id: string;
 }

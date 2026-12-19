@@ -11,7 +11,7 @@ test('cobro guarda una venta, descuenta stock una sola vez y la anulación lo re
     const user = await userId(s.db);
     const item = await isolatedProduct(s, 18);
     await s.purchases.register({ items: [{ ingredientId: item.ingredientId, quantity: 100, unitCost: 10 }] }, user);
-    const order = await s.orders.open(null, 'Ana', user);
+    const order = await s.orders.open({ table: null, name: 'Ana' }, user);
     await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: 2 });
     assert.equal((await s.inventory.ingredients()).find((row) => row.id === item.ingredientId)?.committed, 36);
     const key = crypto.randomUUID();
@@ -37,7 +37,7 @@ test('los pagos que no suman el total se rechazan con 422', integration, async (
   try {
     const user = await userId(s.db);
     const item = await isolatedProduct(s, 1);
-    const order = await s.orders.open(null, 'Luis', user);
+    const order = await s.orders.open({ table: null, name: 'Luis' }, user);
     await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: 1 });
     await assert.rejects(s.sales.charge(order.id, crypto.randomUUID(), { tip: 0, payments: [{ medio: 'efectivo', monto: 1 }] }, user),
       (error: { status?: number }) => error.status === 422);
@@ -50,7 +50,7 @@ test('si falta insumo, el cobro no se bloquea y registra el faltante', integrati
     const user = await userId(s.db);
     const item = await isolatedProduct(s, 30);
     await s.purchases.register({ items: [{ ingredientId: item.ingredientId, quantity: 10, unitCost: 5 }] }, user);
-    const order = await s.orders.open(null, 'Faltante', user);
+    const order = await s.orders.open({ table: null, name: 'Faltante' }, user);
     await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: 1 });
     const charged = await s.sales.charge(order.id, crypto.randomUUID(), { tip: 0, payments: [{ medio: 'tarjeta', monto: item.price }] }, user);
     assert.deepEqual(charged.missingIngredients, [item.ingredientId]);
@@ -70,7 +70,7 @@ test('dos tablets cobrando a la vez: una sola venta por comanda y el lote se des
     const user = await userId(s.db);
     const item = await isolatedProduct(s, 3);
     await s.purchases.register({ items: [{ ingredientId: item.ingredientId, quantity: 10, unitCost: 1 }] }, user);
-    const same = await s.orders.open(null, 'Doble', user);
+    const same = await s.orders.open({ table: null, name: 'Doble' }, user);
     await s.orders.addItem(same.id, { productId: item.productId, presentationId: item.presentationId, quantity: 1 });
     const pay = [{ medio: 'efectivo' as const, monto: item.price }];
     const results = await Promise.allSettled([
@@ -81,7 +81,7 @@ test('dos tablets cobrando a la vez: una sola venta por comanda y el lote se des
     const rejected = results.find((result) => result.status === 'rejected') as PromiseRejectedResult;
     assert.equal((rejected.reason as { status?: number }).status, 409);
     const others = await Promise.all([1, 2].map(async (n) => {
-      const order = await s.orders.open(null, `Paralelo ${n}`, user);
+      const order = await s.orders.open({ table: null, name: `Paralelo ${n}` }, user);
       await s.orders.addItem(order.id, { productId: item.productId, presentationId: item.presentationId, quantity: 1 });
       return order.id;
     }));
