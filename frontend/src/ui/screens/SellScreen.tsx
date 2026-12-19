@@ -2,9 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, Banknote, Boxes, Cake, CakeSlice, Check, Clock, Coffee, CreditCard, CupSoda, IceCreamCone,
   LayoutDashboard, LayoutGrid, Leaf, Percent, Minus, PackageCheck, PanelLeftClose, PanelLeftOpen, Pizza, Plus, Receipt,
-  ShoppingBag, Smartphone, Sparkles, Trash2, TriangleAlert, Utensils, X,
+  ShoppingBag, Smartphone, Sparkles, Trash2, TriangleAlert, Users, Utensils, X,
 } from 'lucide-react';
-import type { OpenOrder, PaymentMethod, Product } from '@rukafe/domain/types';
+import type { Guests, OpenOrder, PaymentMethod, Product } from '@rukafe/domain/types';
 import { usePOS } from '../../application/hooks/usePOS';
 import { useTables } from '../../application/hooks/useTables';
 import { clp, findOptions, findPresentation, itemKey, itemName } from '@rukafe/domain/rules/pricing';
@@ -65,8 +65,13 @@ const since = (o: OpenOrder) => {
 export function SellScreen({ go }: { go: (s: 'inventario' | 'dashboard') => void }) {
   const pos = usePOS();
   const [confirm, setConfirm] = useState<number | null>(null);
-  /** Una mesa con comanda se abre directo; una libre pide confirmación. */
-  const tapTable = (n: number) => (pos.tables.find((t) => t.n === n)?.order ? pos.open(n) : setConfirm(n));
+  const [guests, setGuests] = useState<Guests>(NEW_TABLE_GUESTS);
+  /** Una mesa con comanda se abre directo; una libre pide confirmación con adultos y niños. */
+  const tapTable = (n: number) => {
+    if (pos.tables.find((t) => t.n === n)?.order) return pos.open(n);
+    setGuests(NEW_TABLE_GUESTS);
+    setConfirm(n);
+  };
   if (pos.loading || pos.loadError) return <LoadState loading={pos.loading} error={pos.loadError} />;
   return (
     <>
@@ -78,18 +83,49 @@ export function SellScreen({ go }: { go: (s: 'inventario' | 'dashboard') => void
         footer={
           <div className="grid grid-cols-2 gap-2">
             <GhostButton className="min-h-[52px]" onClick={() => setConfirm(null)}>Cancelar</GhostButton>
-            <PrimaryButton onClick={() => { if (confirm != null) pos.open(confirm); setConfirm(null); }}>
+            <PrimaryButton onClick={() => { if (confirm != null) pos.open(confirm, { guests }); setConfirm(null); }}>
               <Check size={20} /> Abrir mesa
             </PrimaryButton>
           </div>
         }
       >
-        <p className="pb-2 text-muted">Se abrirá una comanda nueva. Queda abierta hasta que el cliente pague.</p>
+        <p className="pb-4 text-muted">Se abrirá una comanda nueva. Queda abierta hasta que el cliente pague.</p>
+        <div className="divide-y divide-line">
+          <Counter label="Adultos" value={guests.adults} min={1} onChange={(adults) => setGuests((g) => ({ ...g, adults }))} />
+          <Counter label="Niños" value={guests.children} min={0} onChange={(children) => setGuests((g) => ({ ...g, children }))} />
+        </div>
       </Sheet>
       <ResultSheet pos={pos} go={go} />
     </>
   );
 }
+
+const MAX_GUESTS = 99;
+/** Valores al abrir una mesa libre; la API exige al menos un adulto. */
+const NEW_TABLE_GUESTS: Guests = { adults: 1, children: 0 };
+
+/** Contador numérico con − y + (adultos, niños). */
+function Counter({ label, value, min, onChange }: { label: string; value: number; min: number; onChange: (n: number) => void }) {
+  const set = (n: number) => onChange(Math.min(MAX_GUESTS, Math.max(min, n)));
+  return (
+    <div className="flex items-center justify-between gap-3 py-3">
+      <span className="text-lg font-semibold">{label}</span>
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={() => set(value - 1)} disabled={value <= min} className="h-12 w-12 grid place-items-center rounded-xl border border-line hover:bg-sunk disabled:opacity-40" aria-label={`${label}: uno menos`}>
+          <Minus size={20} />
+        </button>
+        <span className="w-10 text-center text-2xl font-bold tnum" aria-live="polite" aria-label={`${value} ${label.toLowerCase()}`}>{value}</span>
+        <button type="button" onClick={() => set(value + 1)} disabled={value >= MAX_GUESTS} className="h-12 w-12 grid place-items-center rounded-xl border border-line hover:bg-sunk disabled:opacity-40" aria-label={`${label}: uno más`}>
+          <Plus size={20} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** "2 adultos · 1 niño" para la mesa abierta. */
+const guestsLabel = ({ adults, children }: Guests) =>
+  [`${adults} ${adults === 1 ? 'adulto' : 'adultos'}`, children > 0 && `${children} ${children === 1 ? 'niño' : 'niños'}`].filter(Boolean).join(' · ');
 
 // ——— Vista de mesas ———
 
@@ -140,6 +176,7 @@ function TablesView({ pos, tapTable }: { pos: POS; tapTable: (n: number) => void
               <div>
                 <div className="text-xl font-bold tnum">{clp(pos.totalOf(order.id))}</div>
                 <div className="text-[13px] text-muted flex items-center gap-1 tnum">
+                  {order.guests && <><Users size={13} /> {order.guests.adults + order.guests.children} · </>}
                   {orderUnits(order)} prod. · <Clock size={13} /> {since(order)}
                 </div>
               </div>
@@ -182,7 +219,7 @@ function TablesView({ pos, tapTable }: { pos: POS; tapTable: (n: number) => void
       <h2 className="text-lg font-bold mt-8 mb-3">Para llevar</h2>
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
         <form
-          onSubmit={(e) => { e.preventDefault(); pos.open(null, name.trim() || undefined); setName(''); }}
+          onSubmit={(e) => { e.preventDefault(); pos.open(null, { name: name.trim() || undefined }); setName(''); }}
           className="rounded-2xl border-2 border-dashed border-line bg-card p-3 flex flex-col gap-2 min-h-[128px]"
         >
           <input
@@ -513,7 +550,10 @@ function OrderView({ pos: base, tapTable }: { pos: POS; tapTable: (n: number) =>
             )}
             <div>
               <h1 className="text-[26px] sm:text-[30px] leading-[1.1] font-extrabold tracking-tight">{pos.label(o)}</h1>
-              <div className="text-[13px] text-muted flex items-center gap-1 tnum"><Clock size={13} /> {since(o) === 'recién abierta' ? 'Recién abierta' : `Abierta ${since(o)}`}</div>
+              <div className="text-[13px] text-muted flex items-center gap-1 tnum">
+                {o.guests && <><Users size={13} /> {guestsLabel(o.guests)} · </>}
+                <Clock size={13} /> {since(o) === 'recién abierta' ? 'Recién abierta' : `Abierta ${since(o)}`}
+              </div>
             </div>
           </div>
           {/* Mesa = precios para servir; pedido para llevar = precios para llevar. */}

@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { ApiOrder, CatalogResponse, OrderState } from '@rukafe/domain/api';
+import type { Guests } from '@rukafe/domain/types';
 import { availableToday } from '@rukafe/domain/rules/catalog';
 import { cartSubtotal, itemKey, priceFor } from '@rukafe/domain/rules/pricing';
 import type { Transaction } from 'kysely';
@@ -30,16 +31,26 @@ export class ComandasService {
           presentationId, optionIds, qty: item.cantidad };
       });
       return { id: row.id, table: row.mesa_numero ?? null, name: row.nombre_cliente ?? undefined,
+        guests: row.adultos === null || row.ninos === null ? undefined : { adults: row.adultos, children: row.ninos },
         mode: row.modalidad, state: row.estado, openedAt: row.abierta_en.toISOString(), items,
         subtotal: cartSubtotal(items, carta, row.modalidad, [], today) };
     });
   }
-  async open(table: number | null, name: string | undefined, userId: string) {
-    if (table === null && !name?.trim()) throw new BadRequestException('Nombre requerido para llevar');
-    const found = table === null ? null : await this.repo.table(table);
-    if (table !== null && (!found || !found.activa)) throw new BadRequestException('Mesa no disponible');
-    try { return await this.repo.open(found?.id ?? null, name?.trim() ?? null, table === null ? 'llevar' : 'servir', userId); }
+  async open(data: { table: number | null; name?: string } & Partial<Guests>, userId: string) {
+    const order = data.table === null ? this.takeawayOrder(data) : await this.tableOrder(data.table, data);
+    try { return await this.repo.open(order, userId); }
     catch (error) { if ((error as { code?: string }).code === '23505') throw new ConflictException('Mesa ocupada'); throw error; }
+  }
+  private takeawayOrder({ name, adults, children }: { name?: string } & Partial<Guests>) {
+    if (!name?.trim()) throw new BadRequestException('Nombre requerido para llevar');
+    if (adults !== undefined || children !== undefined) throw new BadRequestException('Adultos y niños solo aplican a mesas');
+    return { tableId: null, name: name.trim(), mode: 'llevar' as const, guests: null };
+  }
+  private async tableOrder(table: number, { name, adults, children }: { name?: string } & Partial<Guests>) {
+    if (adults === undefined || children === undefined) throw new BadRequestException('Indica cuántos adultos y niños hay en la mesa');
+    const found = await this.repo.table(table);
+    if (!found?.activa) throw new BadRequestException('Mesa no disponible');
+    return { tableId: found.id, name: name?.trim() || null, mode: 'servir' as const, guests: { adults, children } };
   }
   async addItem(orderId: string, data: { productId: string; presentationId: string; optionIds?: string[]; quantity: number }) {
     const order = await this.repo.get(orderId);
