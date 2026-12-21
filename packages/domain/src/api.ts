@@ -16,8 +16,13 @@ export interface CatalogResponse {
 
 export type OrderState = 'abierta' | 'cobrada' | 'anulada';
 export type ApiOrderItem = OpenOrder['items'][number] & { id: string; optionIds: string[] };
+/** Días que una comanda cancelada se puede restaurar; después se borra sola. */
+export const TRASH_DAYS = 15;
+
 export interface ApiOrder extends Omit<OpenOrder, 'items'> {
   state: OrderState;
+  /** Cuándo se cobró o canceló (solo comandas cerradas). */
+  closedAt?: string;
   subtotal: number;
   items: ApiOrderItem[];
 }

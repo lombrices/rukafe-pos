@@ -7,6 +7,7 @@ import { clp } from '@rukafe/domain/rules/pricing';
 import { orderUnits } from '@rukafe/domain/rules/orders';
 import { cx, ErrorBanner, GhostButton, PrimaryButton, Sheet, Spinner } from '../../components/ui';
 import { since, type POS } from './shared';
+import { TrashButton, TrashSheet } from './TrashSheet';
 
 export function TablesView({ pos, tapTable }: { pos: POS; tapTable: (n: number) => void }) {
   const [name, setName] = useState('');
@@ -16,6 +17,7 @@ export function TablesView({ pos, tapTable }: { pos: POS; tapTable: (n: number) 
   const tables = useTables();
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; n: number } | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8 pt-5 pb-28 sm:pb-8">
       <header className="flex flex-wrap items-end justify-between gap-4 mb-5">
@@ -26,16 +28,20 @@ export function TablesView({ pos, tapTable }: { pos: POS; tapTable: (n: number) 
           <div><dt className="text-muted">Mesas libres</dt><dd className="text-2xl font-bold tnum">{free}</dd></div>
         </dl>
       </header>
+      {trashOpen && <TrashSheet pos={pos} onClose={() => setTrashOpen(false)} />}
 
-      {tables.canEdit && (
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-lg font-bold">Mesas</h2>
-          <button onClick={() => { setEditing(!editing); tables.clearError(); }}
-            className="min-h-[40px] px-3 rounded-xl text-sm font-semibold border border-line hover:bg-sunk">
-            {editing ? 'Listo' : 'Editar mesas'}
-          </button>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h2 className="text-lg font-bold">Mesas</h2>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <TrashButton onClick={() => setTrashOpen(true)} />
+          {tables.canEdit && (
+            <button onClick={() => { setEditing(!editing); tables.clearError(); }}
+              className="min-h-[44px] px-3 rounded-xl text-sm font-semibold border border-line hover:bg-sunk">
+              {editing ? 'Listo' : 'Editar mesas'}
+            </button>
+          )}
         </div>
-      )}
+      </div>
       <ErrorBanner message={tables.error} onClose={tables.clearError} />
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
         {pos.tables.map(({ id, n, order }) => (

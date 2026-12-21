@@ -199,7 +199,7 @@ export function usePOS() {
   /** Evita abrir dos comandas con un doble toque. */
   const opening = useRef(false);
 
-  /** Abre la comanda de una mesa (con adultos y niños) o un pedido para llevar (con nombre). */
+  /** Abre la comanda de una mesa (con cantidad de personas) o un pedido para llevar (con nombre). */
   const open = (table: number | null, opts: { name?: string; guests?: Guests } = {}) => {
     const existing = table != null ? orders.find((o) => o.table === table) : undefined;
     if (existing) return setActiveOrderId(existing.id);
@@ -264,6 +264,31 @@ export function usePOS() {
     orders, tables, takeaway, active, totalOf, label: orderLabel,
     select: (id: string | null) => { dropIfEmpty(id); setSplit(null); setDocumentType('boleta'); setActiveOrderId(id); },
     open,
+    /**
+     * Cambia la mesa de la comanda abierta. Si la de destino ya tiene comanda, se juntan en esa
+     * y queda seleccionada. Espera a que se guarde lo último agregado antes de mover.
+     */
+    moveTo: async (table: number): Promise<boolean> => {
+      if (!active || active.mode !== 'servir') return false;
+      const id = active.id;
+      try {
+        await queue.current.catch(() => undefined);
+        const moved = await patch<{ id: string; merged: boolean }>(`/comandas/${id}/mesa`, { table });
+        await refresh(['comandas', 'mesas']);
+        setActiveOrderId(moved.id);
+        return true;
+      } catch (error) {
+        fail(error);
+        return false;
+      }
+    },
+    /** Cambia las personas de la mesa abierta: se pinta al tiro y se guarda en la fila de escrituras. */
+    setPeople: (people: number) => {
+      if (!active || active.mode !== 'servir' || people < 1 || people > 99) return;
+      const id = active.id;
+      setOrderCache((all) => all.map((o) => (o.id === id ? { ...o, guests: { adults: people, children: 0 } } : o)));
+      void enqueue(() => patch(`/comandas/${id}/personas`, { people }), fail);
+    },
     cancel: () => {
       if (!active) return;
       setActiveOrderId(null);

@@ -54,7 +54,10 @@ export function OrderPanel({ pos, embedded, onDone }: { pos: POS; embedded?: boo
           <span className="text-[13px] text-forest-300 tnum">{pos.units} prod.</span>
         </div>
       )}
-      <div className={cx('flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-5', embedded && 'pt-4 max-h-[38vh]')}>
+      {/* Productos y opciones de pago comparten un solo scroll: la lista va primero y nunca queda tapada.
+          Solo el total y los botones quedan fijos abajo. En tablet y celular la hoja completa ya hace scroll. */}
+      <div className={cx('overflow-x-hidden', !embedded && 'flex-1 min-h-0 overflow-y-auto overscroll-contain')}>
+      <div className={cx('px-5', embedded && 'pt-4')}>
         {o.items.length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/20 p-6 text-center text-forest-300 text-sm">
             Agrega productos con + y −. La comanda queda abierta hasta que el cliente pague.
@@ -83,7 +86,7 @@ export function OrderPanel({ pos, embedded, onDone }: { pos: POS; embedded?: boo
         )}
       </div>
 
-      <div className="border-t border-white/10 px-5 pt-4 pb-5 space-y-4">
+      <div className="mt-2 border-t border-white/10 px-5 pt-4 pb-4 space-y-4">
         <div>
           <div className="text-[13px] font-semibold text-forest-300 mb-2">Propina</div>
           <div className="grid grid-cols-4 gap-1.5">
@@ -145,6 +148,10 @@ export function OrderPanel({ pos, embedded, onDone }: { pos: POS; embedded?: boo
             ))}
           </div>
         </div>
+      </div>
+      </div>
+
+      <div className="border-t border-white/10 px-5 pt-3 pb-5 space-y-3 shadow-[0_-8px_16px_-8px_rgba(0,0,0,.35)]">
         <dl className="space-y-1 text-sm">
           <div className="flex justify-between text-forest-300"><dt>Consumo</dt><dd className="tnum">{clp(pos.subtotal)}</dd></div>
           <div className="flex justify-between text-forest-300"><dt>Propina</dt><dd className="tnum">{clp(pos.tip)}</dd></div>

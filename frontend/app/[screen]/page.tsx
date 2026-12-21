@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { ClientApp } from '../client-app';
 
-const screens = ['vender', 'carta', 'inventario', 'dashboard'];
+const screens = ['vender', 'ventas', 'carta', 'inventario', 'dashboard'];
 
 export function generateStaticParams() { return screens.map((screen) => ({ screen })); }
 

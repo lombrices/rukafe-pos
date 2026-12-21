@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend-local",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd backend && npx tsc -p tsconfig.json && exec node --env-file=.env.local-test dist/main.js"],
+      "port": 3001
+    },
+    {
+      "name": "frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "frontend"],
+      "port": 3000
+    }
+  ]
+}

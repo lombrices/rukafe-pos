@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen, Check, ChevronDown, Coffee, Copy, CupSoda, Eye, EyeOff, FlaskConical, Pencil, Percent, Plus, PlusCircle, ShoppingBag, Sparkles, Trash2, Utensils, X,
 } from 'lucide-react';
@@ -58,7 +58,7 @@ const rangeLabel = (p: Product, mode: Mode) => {
 export function CartaScreen() {
   const cat = useCatalog();
   const [selected, setSelected] = useState(cat.categories[0]?.id ?? '');
-  const [tab, setTab] = useState<'productos' | 'promociones'>('productos');
+  const [tab, setTab] = useState<'productos' | 'adicionales' | 'promociones'>('productos');
   const [filter, setFilter] = useState<CatalogFilter>('todo');
   const [editing, setEditing] = useState<ProductDraft | null>(null);
   const [newCat, setNewCat] = useState<string | null>(null);
@@ -99,24 +99,25 @@ export function CartaScreen() {
       <ErrorBanner message={cat.error} onClose={cat.dismissError} />
 
       {/* Pestañas principales: siempre en el mismo lugar, para que la pantalla no salte al cambiar. */}
-      <div role="tablist" aria-label="Secciones de la carta" className="mb-5 flex gap-6 border-b border-line">
+      <div role="tablist" aria-label="Secciones de la carta" className="mb-5 flex gap-5 sm:gap-6 border-b border-line overflow-x-auto no-scrollbar">
         {([
           { value: 'productos', label: 'Productos', icon: BookOpen, extra: null },
+          { value: 'adicionales', label: 'Adicionales', icon: PlusCircle, extra: null },
           { value: 'promociones', label: 'Promociones', icon: Percent, extra: cat.promosToday.length > 0 ? `${cat.promosToday.length} hoy` : null },
         ] as const).map((t) => {
           const on = tab === t.value;
           return (
             <button key={t.value} role="tab" aria-selected={on} onClick={() => setTab(t.value)}
-              className={cx('-mb-px min-h-[52px] px-1 flex items-center gap-2 border-b-[3px] text-base font-bold transition-colors',
+              className={cx('-mb-px min-h-[52px] px-1 shrink-0 flex items-center gap-2 border-b-[3px] text-base font-bold transition-colors',
                 on ? 'border-copper text-ink' : 'border-transparent text-muted hover:text-ink')}>
-              <t.icon size={18} /> {t.label}
+              <t.icon size={18} className="hidden sm:block" /> {t.label}
               {t.extra && <span className="rounded-full bg-copper px-2 py-0.5 text-[12px] font-bold text-white tnum">{t.extra}</span>}
             </button>
           );
         })}
       </div>
 
-      {tab === 'promociones' ? <PromotionsPanel cat={cat} /> : (
+      {tab === 'promociones' ? <PromotionsPanel cat={cat} /> : tab === 'adicionales' ? <OptionGroupsPanel cat={cat} onEdit={setGroup} /> : (
       <>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <span className="text-sm font-semibold text-muted">Mostrar</span>
@@ -271,37 +272,6 @@ export function CartaScreen() {
             </Card>
           )}
 
-          <Card>
-            <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
-              <div>
-                <h2 className="font-display text-xl font-semibold">Adicionales</h2>
-                <p className="text-muted text-sm">Extras opcionales que se suman al precio. Cada producto elige cuáles ofrece.</p>
-              </div>
-              <GhostButton onClick={() => setGroup({ id: '', name: '', min: 0, max: 1, options: [{ id: '', name: '', price: 500, recipe: [] }] })}>
-                <Plus size={16} /> Nuevo grupo
-              </GhostButton>
-            </div>
-            {cat.optionGroups.length === 0 && (
-              <p className="rounded-xl border border-dashed border-line p-5 text-center text-muted text-sm">No hay adicionales. Crea un grupo si vendes extras, como syrups o toppings.</p>
-            )}
-            <ul className="divide-y divide-line">
-              {cat.optionGroups.map((g) => (
-                <li key={g.id} className="py-3 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="font-semibold">{g.name}</div>
-                    <div className="text-[13px] text-muted tnum">
-                      {g.options.map((o) => `${o.name} ${clp(o.price)}`).join(' · ')}
-                      {' · '}hasta {g.max}
-                    </div>
-                  </div>
-                  <GhostButton onClick={() => setGroup(g)} disabled={cat.isSavingGroup(g.id)}>
-                    <Pencil size={16} /> {cat.isSavingGroup(g.id) ? 'Guardando…' : 'Editar'}
-                  </GhostButton>
-                </li>
-              ))}
-            </ul>
-          </Card>
-
         </div>
       </div>
       </>
@@ -311,6 +281,52 @@ export function CartaScreen() {
       {group && <GroupEditor key={group.id || 'nuevo'} cat={cat} group={group} onClose={() => setGroup(null)} />}
 
     </div>
+  );
+}
+
+/** Grupo vacío para crear uno nuevo: una opción de ejemplo para empezar a escribir. */
+const newGroup = (): OptionGroup => ({ id: '', name: '', min: 0, max: 1, options: [{ id: '', name: '', price: 0, recipe: [] }] });
+
+/** Pestaña Adicionales: grupos de extras (syrups, toppings, variedades) que cada producto puede ofrecer. */
+function OptionGroupsPanel({ cat, onEdit }: { cat: Catalog; onEdit: (g: OptionGroup) => void }) {
+  return (
+    <Card>
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+        <div>
+          <h2 className="font-display text-xl font-semibold">Adicionales</h2>
+          <p className="text-muted text-sm max-w-prose">
+            Extras o variedades que el cliente elige al pedir, como syrups, marshmallow o tipos de té. Primero crea el grupo aquí;
+            después, en cada producto, abre <strong>Adicionales</strong> y marca los grupos que ofrece.
+          </p>
+        </div>
+        <PrimaryButton className="!min-h-[48px] shrink-0" onClick={() => onEdit(newGroup())}><Plus size={18} /> Nuevo grupo</PrimaryButton>
+      </div>
+      {cat.optionGroups.length === 0 && (
+        <p className="rounded-xl border border-dashed border-line p-5 text-center text-muted text-sm">No hay adicionales. Crea un grupo si vendes extras, como syrups o toppings.</p>
+      )}
+      <ul className="divide-y divide-line">
+        {cat.optionGroups.map((g) => {
+          const n = cat.groupUsage(g.id);
+          return (
+            <li key={g.id} className="py-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-semibold">{g.name}</div>
+                <div className="text-[13px] text-muted tnum">
+                  {g.options.map((o) => `${o.name} ${o.price > 0 ? clp(o.price) : 'sin costo'}`).join(' · ')}
+                  {' · '}hasta {g.max}
+                </div>
+                <div className={cx('text-[12px] font-semibold', n > 0 ? 'text-forest dark:text-forest-100' : 'text-copper')}>
+                  {n > 0 ? (n === 1 ? 'Lo ofrece 1 producto' : `Lo ofrecen ${n} productos`) : 'Ningún producto lo ofrece todavía: asígnalo al editar un producto'}
+                </div>
+              </div>
+              <GhostButton onClick={() => onEdit(g)} disabled={cat.isSavingGroup(g.id)}>
+                <Pencil size={16} /> {cat.isSavingGroup(g.id) ? 'Guardando…' : 'Editar'}
+              </GhostButton>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
   );
 }
 
@@ -346,6 +362,9 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
   };
   const toggleGroup = (id: string) =>
     set({ optionGroupIds: d.optionGroupIds.includes(id) ? d.optionGroupIds.filter((x) => x !== id) : [...d.optionGroupIds, id] });
+  /** Grupo de adicionales que se está creando desde este producto; al guardarlo queda marcado aquí. */
+  const [creatingGroup, setCreatingGroup] = useState<OptionGroup | null>(null);
+  const [groupsOpen, setGroupsOpen] = useState(false);
   const [sizesOpen, setSizesOpen] = useState(false);
   const [recipeTab, setRecipeTab] = useState(0);
   const multi = d.presentations.length > 1;
@@ -363,6 +382,14 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
   const groupsSummary = d.optionGroupIds.length
     ? cat.optionGroups.filter((g) => d.optionGroupIds.includes(g.id)).map((g) => g.name).join(', ')
     : 'Ninguno';
+
+  if (creatingGroup) {
+    return (
+      <GroupEditor cat={cat} group={creatingGroup}
+        onClose={() => { setCreatingGroup(null); setGroupsOpen(true); }}
+        onSaved={(g) => set({ optionGroupIds: [...d.optionGroupIds.filter((x) => x !== g.id), g.id] })} />
+    );
+  }
 
   if (confirmDelete && draft.id) {
     const used = cat.inOpenOrders(draft as Product);
@@ -527,9 +554,8 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
               )}
             </Disclosure>
 
-            {cat.optionGroups.length > 0 && (
-              <Disclosure icon={PlusCircle} title="Adicionales" summary={groupsSummary}>
-                <p className="text-[13px] text-muted mb-3">Extras que el cliente puede sumar, como un syrup. Siempre son opcionales al vender.</p>
+            <Disclosure icon={PlusCircle} title="Adicionales" summary={groupsSummary} defaultOpen={groupsOpen}>
+                <p className="text-[13px] text-muted mb-3">Extras o variedades que el cliente puede elegir, como un syrup o un tipo de té. Marca los grupos que ofrece este producto.</p>
                 <div className="flex flex-wrap gap-2">
                   {cat.optionGroups.filter((g) => !cat.isUnsavedGroup(g.id)).map((g) => {
                     const on = d.optionGroupIds.includes(g.id);
@@ -540,9 +566,12 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
                       </button>
                     );
                   })}
+                  <button onClick={() => setCreatingGroup(newGroup())}
+                    className="min-h-[44px] rounded-xl px-3 text-sm font-semibold border-2 border-dashed border-line text-forest dark:text-forest-100 hover:bg-sunk flex items-center gap-1.5">
+                    <Plus size={16} /> Crear grupo nuevo
+                  </button>
                 </div>
               </Disclosure>
-            )}
 
             {cat.lines.length > 0 && (
               <Disclosure icon={Coffee} title="Línea de café" summary={cat.lineName(d.lineId) ?? 'Ninguna'}>
@@ -560,7 +589,7 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
   );
 }
 
-function GroupEditor({ cat, group, onClose }: { cat: Catalog; group: OptionGroup; onClose: () => void }) {
+function GroupEditor({ cat, group, onClose, onSaved }: { cat: Catalog; group: OptionGroup; onClose: () => void; onSaved?: (g: OptionGroup) => void }) {
   const [g, setG] = useState<OptionGroup>(group);
   const valid = g.name.trim() && g.options.length > 0 && g.options.every((o) => o.name.trim());
   const setOpt = (i: number, patch: Partial<OptionGroup['options'][number]>) =>
@@ -572,10 +601,10 @@ function GroupEditor({ cat, group, onClose }: { cat: Catalog; group: OptionGroup
   const save = () => run(async () => {
     const saved = await cat.saveOptionGroup(g);
     setSaveFailed(saved === undefined);
-    if (saved !== undefined) onClose();
+    if (saved !== undefined) { onSaved?.(saved); onClose(); }
   });
   // Los adicionales nuevos se guardan sin id: el caso de uso les asigna uno a partir del nombre.
-  const addOpt = () => setG({ ...g, options: [...g.options, { id: '', name: '', price: 500, recipe: [] }] });
+  const addOpt = () => setG({ ...g, options: [...g.options, { id: '', name: '', price: 0, recipe: [] }] });
   if (confirmDelete) {
     const n = cat.groupUsage(group.id);
     return (
@@ -615,14 +644,14 @@ function GroupEditor({ cat, group, onClose }: { cat: Catalog; group: OptionGroup
         <div className="grid grid-cols-[minmax(0,1fr)_120px] gap-3">
           <label className="block">
             <span className="text-sm font-semibold">Nombre del grupo</span>
-            <input autoFocus={isNew} value={g.name} placeholder="Ej.: Toppings" onChange={(e) => setG({ ...g, name: e.target.value })} className={cx(inputCls, 'mt-1')} />
+            <input autoFocus={isNew} value={g.name} placeholder="Ej.: Variedad de té" onChange={(e) => setG({ ...g, name: e.target.value })} className={cx(inputCls, 'mt-1')} />
           </label>
           <label className="block">
             <span className="text-sm font-semibold">Máximo</span>
             <input inputMode="numeric" value={g.max} onChange={(e) => setG({ ...g, max: Number(e.target.value.replace(/\D/g, '')) || 1 })} className={cx(inputCls, 'mt-1 tnum')} />
           </label>
         </div>
-        <p className="text-[13px] text-muted -mt-2">Siempre es opcional: el cliente puede no elegir nada o hasta {g.max} {g.max === 1 ? 'adicional' : 'adicionales'}.</p>
+        <p className="text-[13px] text-muted -mt-2">Siempre es opcional: el cliente puede no elegir nada o hasta {g.max} {g.max === 1 ? 'adicional' : 'adicionales'}. Deja el precio en $0 si no se cobra extra, como una variedad de té.</p>
         <ul className="space-y-2">
           {g.options.map((o, i) => (
             <li key={i} className="grid grid-cols-[minmax(0,1fr)_120px_44px] gap-2 items-center">
@@ -727,10 +756,13 @@ function RecipeEditor({ presentation, ingredients, cups, onChange, copyFrom }: {
 
 /** Precio en pesos: muestra $ y separador de miles; vacío = no se vende en esa modalidad. */
 /** Sección plegable: título y resumen a la vista, el detalle solo al abrirla. */
-function Disclosure({ icon: Icon, title, summary, children }: { icon: typeof Coffee; title: string; summary: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
+function Disclosure({ icon: Icon, title, summary, defaultOpen = false, children }: { icon: typeof Coffee; title: string; summary: string; defaultOpen?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const ref = useRef<HTMLDivElement>(null);
+  // Si se abre sola (por ejemplo, al volver de crear un grupo), se deja a la vista.
+  useEffect(() => { if (defaultOpen) ref.current?.scrollIntoView({ block: 'center' }); }, [defaultOpen]);
   return (
-    <div className="bg-card">
+    <div ref={ref} className="bg-card">
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="w-full min-h-[60px] px-4 py-2 flex items-center gap-3 text-left hover:bg-sunk/60">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-sunk text-forest dark:text-forest-100"><Icon size={18} /></span>
         <span className="flex-1">

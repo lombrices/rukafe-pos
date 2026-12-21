@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { STOCK_SHORTAGE, type ApiOrder, type CatalogResponse, type OrderState, type StockShortage } from '@rukafe/domain/api';
+import { STOCK_SHORTAGE, TRASH_DAYS, type ApiOrder, type CatalogResponse, type OrderState, type StockShortage } from '@rukafe/domain/api';
 import type { Guests } from '@rukafe/domain/types';
 import { availableToday } from '@rukafe/domain/rules/catalog';
 import { requirementsFor, requirementsForOrders, shortageText, stockShortages } from '@rukafe/domain/rules/inventory';
@@ -37,6 +37,7 @@ export class ComandasService {
       return { id: row.id, table: row.mesa_numero ?? null, name: row.nombre_cliente ?? undefined,
         guests: row.adultos === null || row.ninos === null ? undefined : { adults: row.adultos, children: row.ninos },
         mode: row.modalidad, state: row.estado, openedAt: row.abierta_en.toISOString(), items,
+        closedAt: row.cerrada_en?.toISOString(),
         subtotal: cartSubtotal(items, carta, row.modalidad, [], today) };
     });
   }
@@ -47,11 +48,11 @@ export class ComandasService {
   }
   private takeawayOrder({ name, adults, children }: { name?: string } & Partial<Guests>) {
     if (!name?.trim()) throw new BadRequestException('Nombre requerido para llevar');
-    if (adults !== undefined || children !== undefined) throw new BadRequestException('Adultos y niños solo aplican a mesas');
+    if (adults !== undefined || children !== undefined) throw new BadRequestException('Las personas solo aplican a mesas');
     return { tableId: null, name: name.trim(), mode: 'llevar' as const, guests: null };
   }
   private async tableOrder(table: number, { name, adults, children }: { name?: string } & Partial<Guests>) {
-    if (adults === undefined || children === undefined) throw new BadRequestException('Indica cuántos adultos y niños hay en la mesa');
+    if (adults === undefined || children === undefined) throw new BadRequestException('Indica cuántas personas hay en la mesa');
     const found = await this.repo.table(table);
     if (!found?.activa) throw new BadRequestException('Mesa no disponible');
     return { tableId: found.id, name: name?.trim() || null, mode: 'servir' as const, guests: { adults, children } };
@@ -127,6 +128,70 @@ export class ComandasService {
     if (shortages.length) {
       throw new ConflictException({ statusCode: 409, code: STOCK_SHORTAGE, message: shortageText(shortages), shortages });
     }
+  }
+  /** Cambia cuántas personas hay en la mesa. Se guarda como total; la base ya no separa adultos y niños. */
+  async setPeople(id: string, people: number) {
+    if (!Number.isInteger(people) || people < 1 || people > 99) throw new BadRequestException('Indica entre 1 y 99 personas');
+    if (!await this.repo.setPeople(id, people)) throw new ConflictException('Comanda no abierta o no es de mesa');
+    return { ok: true };
+  }
+  /**
+   * Cambia la comanda de mesa. Si la mesa de destino está libre, la comanda se mueve.
+   * Si ya tiene una comanda abierta, se juntan: los productos y las personas pasan a la de destino
+   * y la de origen se cierra vacía. Devuelve la comanda que queda abierta.
+   */
+  async moveToTable(id: string, table: number): Promise<{ id: string; merged: boolean }> {
+    const found = await this.repo.table(table);
+    if (!found?.activa) throw new BadRequestException('Mesa no disponible');
+    return this.repo.transaction(async (tx) => {
+      const source = await this.repo.lock(tx, id);
+      if (!source || source.estado !== 'abierta') throw new ConflictException('Comanda no abierta');
+      if (source.modalidad !== 'servir') throw new BadRequestException('Solo se cambian de mesa las comandas de mesa');
+      if (source.mesa_id === found.id) return { id, merged: false };
+      const target = await this.repo.openAtTable(tx, found.id);
+      if (!target) {
+        await this.repo.moveTable(tx, id, found.id);
+        return { id, merged: false };
+      }
+      await this.repo.lock(tx, target.id);
+      await this.repo.mergeInto(tx, id, target.id);
+      return { id: target.id, merged: true };
+    }).catch((error: unknown) => {
+      // Otra persona abrió esa mesa justo ahora: se puede reintentar y se juntarán.
+      if ((error as { code?: string }).code === '23505') throw new ConflictException('La mesa se acaba de ocupar; inténtalo de nuevo');
+      throw error;
+    });
+  }
+  /** Comandas canceladas que todavía se pueden restaurar. Antes, borra las que pasaron el plazo. */
+  async trash(): Promise<ApiOrder[]> {
+    await this.repo.purgeTrash(TRASH_DAYS);
+    const orders = await this.list('anulada');
+    // Las que se cerraron vacías (o se juntaron con otra mesa) no tienen nada que recuperar.
+    return orders.filter((order) => order.items.length > 0);
+  }
+  /** Vuelve a abrir una comanda cancelada, en su misma mesa si sigue libre. */
+  async restore(id: string) {
+    try {
+      return await this.repo.transaction(async (tx) => {
+        const order = await this.repo.lock(tx, id);
+        if (!order || order.estado !== 'anulada') throw new NotFoundException('La comanda no está en la papelera');
+        if (!order.cerrada_en || Date.now() - order.cerrada_en.getTime() > TRASH_DAYS * 86_400_000) {
+          throw new ConflictException('Pasó el plazo para restaurarla');
+        }
+        if (!await this.repo.hasItems(tx, id)) throw new ConflictException('La comanda no tiene productos');
+        await this.repo.reopen(tx, id);
+        return { ok: true };
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') {
+        throw new ConflictException('Esa mesa ya tiene otra comanda abierta. Cóbrala, muévela o cancélala y vuelve a intentarlo.');
+      }
+      throw error;
+    }
+  }
+  async deleteFromTrash(id: string) {
+    if (!await this.repo.deleteCancelled(id)) throw new NotFoundException('La comanda no está en la papelera');
+    return { ok: true };
   }
   async cancel(id: string) {
     if (!await this.repo.cancel(id)) throw new ConflictException('Comanda no abierta');

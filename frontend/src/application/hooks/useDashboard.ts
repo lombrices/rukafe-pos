@@ -15,6 +15,8 @@ export type DashboardTab = 'resumen' | 'carta' | 'inventario';
 const REFRESH_MS = 30_000;
 /** Últimas ventas que se muestran en el Resumen. */
 const RECENT_LIMIT = 12;
+/** En la pantalla Ventas se ven todas las del período (hasta este tope). */
+const SALES_SCREEN_LIMIT = 300;
 /** Tope de ventas por archivo exportado (igual al máximo que acepta la API). */
 export const EXPORT_LIMIT = 10_000;
 
@@ -24,7 +26,8 @@ const toLocal = (sale: ApiSale): ApiSale => ({ ...sale, at: localIso(new Date(sa
 /** Límites del período como instantes, para /ventas (que recibe fecha y hora). */
 const bounds = (r: DateRange) => [parseYmd(r.from), addDays(parseYmd(r.to), 1)] as const;
 
-export function useDashboard() {
+/** `salesOnly`: para la pantalla Ventas, que solo necesita la lista de ventas y no los gráficos. */
+export function useDashboard({ salesOnly = false }: { salesOnly?: boolean } = {}) {
   const { today } = useScreenState();
   const refresh = useRefresh();
   const [tab, setTab] = useState<DashboardTab>('resumen');
@@ -34,15 +37,16 @@ export function useDashboard() {
   const key = [period.from, period.to, period.compareFrom, period.compareTo];
 
   const overview = useQuery({ queryKey: ['dashboard', 'resumen', ...key], queryFn: () => getDashboardOverview(period),
-    enabled: tab === 'resumen', refetchInterval: REFRESH_MS });
+    enabled: tab === 'resumen' && !salesOnly, refetchInterval: REFRESH_MS });
   // Los avisos del Resumen salen de la misma consulta que la pestaña Inventario.
   const inventory = useQuery({ queryKey: ['dashboard', 'inventario', ...key], queryFn: () => getDashboardInventory(period),
-    enabled: tab !== 'carta', refetchInterval: REFRESH_MS });
+    enabled: tab !== 'carta' && !salesOnly, refetchInterval: REFRESH_MS });
   const menu = useQuery({ queryKey: ['dashboard', 'carta', ...key], queryFn: () => getDashboardMenu(period),
-    enabled: tab === 'carta', refetchInterval: REFRESH_MS });
-  const recent = useQuery({ queryKey: ['ventas', 'recientes', period.from, period.to],
-    queryFn: async () => (await getSales(...bounds(period), RECENT_LIMIT)).map(toLocal),
-    enabled: tab === 'resumen', refetchInterval: REFRESH_MS });
+    enabled: tab === 'carta' && !salesOnly, refetchInterval: REFRESH_MS });
+  const recentLimit = salesOnly ? SALES_SCREEN_LIMIT : RECENT_LIMIT;
+  const recent = useQuery({ queryKey: ['ventas', 'recientes', period.from, period.to, recentLimit],
+    queryFn: async () => (await getSales(...bounds(period), recentLimit)).map(toLocal),
+    enabled: tab === 'resumen' || salesOnly, refetchInterval: REFRESH_MS });
 
   const cancel = useMutation({ mutationFn: cancelSale, onSuccess: () => refresh(['ventas', 'dashboard', 'inventario', 'comandas']) });
   const exporter = useMutation({

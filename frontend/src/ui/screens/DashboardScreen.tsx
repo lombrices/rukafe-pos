@@ -14,7 +14,7 @@ import { ResumenTab } from './dashboard/ResumenTab';
 
 const PERIOD_WORD: Record<PeriodPreset, string> = { hoy: 'hoy', semana: 'esta semana', mes: 'este mes', fechas: 'en estas fechas' };
 
-const rangeText = (r: DateRange) => (r.from === r.to ? fmtDay(r.from) : `${fmtDay(r.from)} a ${fmtDay(r.to)}`);
+export const rangeText = (r: DateRange) => (r.from === r.to ? fmtDay(r.from) : `${fmtDay(r.from)} a ${fmtDay(r.to)}`);
 
 function headline(d: DashboardState, o?: DashboardOverview) {
   const when = PERIOD_WORD[d.preset];
@@ -88,7 +88,7 @@ export function DashboardScreen() {
 }
 
 /** Calendario del filtro "Fechas": desde y hasta, ambos incluidos. */
-function DatesSheet({ open, initial, today, onClose, onApply }: {
+export function DatesSheet({ open, initial, today, onClose, onApply }: {
   open: boolean; initial: DateRange; today: string; onClose: () => void; onApply: (r: DateRange) => void;
 }) {
   const [range, setRange] = useState(initial);

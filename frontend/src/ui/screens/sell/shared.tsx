@@ -45,10 +45,10 @@ export const since = (o: OpenOrder) => {
 
 const MAX_GUESTS = 99;
 
-/** Valores al abrir una mesa libre; la API exige al menos un adulto. */
+/** Valores al abrir una mesa libre: una persona. Se guarda todo en adultos; ya no se separan niños. */
 export const NEW_TABLE_GUESTS: Guests = { adults: 1, children: 0 };
 
-/** Contador numérico con − y + (adultos, niños). */
+/** Contador numérico con − y + (personas en la mesa). */
 export function Counter({ label, value, min, onChange }: { label: string; value: number; min: number; onChange: (n: number) => void }) {
   const set = (n: number) => onChange(Math.min(MAX_GUESTS, Math.max(min, n)));
   return (
@@ -67,9 +67,11 @@ export function Counter({ label, value, min, onChange }: { label: string; value:
   );
 }
 
-/** "2 adultos · 1 niño" para la mesa abierta. */
-export const guestsLabel = ({ adults, children }: Guests) =>
-  [`${adults} ${adults === 1 ? 'adulto' : 'adultos'}`, children > 0 && `${children} ${children === 1 ? 'niño' : 'niños'}`].filter(Boolean).join(' · ');
+/** Total de personas en la mesa (las comandas antiguas pueden traer niños aparte). */
+export const peopleOf = ({ adults, children }: Guests) => adults + children;
+
+/** "3 personas" para la mesa abierta. */
+export const guestsLabel = (g: Guests) => { const n = peopleOf(g); return `${n} ${n === 1 ? 'persona' : 'personas'}`; };
 
 // ——— Vista de mesas ———
 

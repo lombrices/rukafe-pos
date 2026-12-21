@@ -42,6 +42,12 @@ export class ComandasRepository {
       adultos: order.guests?.adults ?? null, ninos: order.guests?.children ?? null, usuario_id: userId, cerrada_en: null })
       .returning('id').executeTakeFirstOrThrow();
   }
+  async setPeople(id: string, people: number) {
+    const row = await this.db.updateTable('comanda').set({ adultos: people, ninos: 0 })
+      .where('id', '=', id).where('estado', '=', 'abierta').where('modalidad', '=', 'servir')
+      .returning('id').executeTakeFirst();
+    return row !== undefined;
+  }
   get(id: string) { return this.db.selectFrom('comanda').selectAll().where('id', '=', id).executeTakeFirst(); }
   async lock(tx: Transaction<Database>, id: string) {
     return tx.selectFrom('comanda').selectAll().where('id', '=', id).forUpdate().executeTakeFirst();
@@ -73,6 +79,45 @@ export class ComandasRepository {
   async setQuantity(tx: Transaction<Database>, itemId: string, quantity: number) {
     if (quantity === 0) await tx.deleteFrom('comanda_item').where('id', '=', itemId).execute();
     else await tx.updateTable('comanda_item').set({ cantidad: quantity }).where('id', '=', itemId).execute();
+  }
+  openAtTable(tx: Transaction<Database>, tableId: string) {
+    return tx.selectFrom('comanda').select('id').where('mesa_id', '=', tableId).where('estado', '=', 'abierta').executeTakeFirst();
+  }
+  moveTable(tx: Transaction<Database>, id: string, tableId: string) {
+    return tx.updateTable('comanda').set({ mesa_id: tableId }).where('id', '=', id).execute();
+  }
+  /** Pasa líneas y personas de una comanda a otra (ambas bloqueadas) y cierra la de origen vacía. */
+  async mergeInto(tx: Transaction<Database>, sourceId: string, targetId: string) {
+    const { items, options } = await this.items(tx, sourceId);
+    for (const item of [...items].sort((a, b) => a.creado_en.getTime() - b.creado_en.getTime())) {
+      const optionIds = options.filter((option) => option.comanda_item_id === item.id).map((option) => option.opcion_id);
+      await this.addItem(tx, targetId, item.presentacion_id, item.promocion_id, optionIds, item.cantidad);
+    }
+    const [source, target] = await Promise.all([this.lock(tx, sourceId), this.lock(tx, targetId)]);
+    const people = (row: typeof source) => (row?.adultos ?? 0) + (row?.ninos ?? 0);
+    await tx.updateTable('comanda').set({ adultos: Math.min(99, Math.max(1, people(source) + people(target))), ninos: 0 })
+      .where('id', '=', targetId).execute();
+    await tx.deleteFrom('comanda_item').where('comanda_id', '=', sourceId).execute();
+    await tx.updateTable('comanda').set({ estado: 'anulada', cerrada_en: new Date() }).where('id', '=', sourceId).execute();
+  }
+  /** Borra de verdad las comandas canceladas hace más de `days` días (nunca una con venta). */
+  purgeTrash(days: number) {
+    return this.db.deleteFrom('comanda').where('estado', '=', 'anulada')
+      .where('cerrada_en', '<', sql<Date>`now() - make_interval(days => ${days})`)
+      .where(({ not, exists, selectFrom }) => not(exists(selectFrom('venta').select('venta.id').whereRef('venta.comanda_id', '=', 'comanda.id'))))
+      .execute();
+  }
+  async hasItems(tx: Transaction<Database>, id: string) {
+    return (await tx.selectFrom('comanda_item').select('id').where('comanda_id', '=', id).executeTakeFirst()) !== undefined;
+  }
+  reopen(tx: Transaction<Database>, id: string) {
+    return tx.updateTable('comanda').set({ estado: 'abierta', cerrada_en: null }).where('id', '=', id).execute();
+  }
+  async deleteCancelled(id: string) {
+    const row = await this.db.deleteFrom('comanda').where('id', '=', id).where('estado', '=', 'anulada')
+      .where(({ not, exists, selectFrom }) => not(exists(selectFrom('venta').select('venta.id').whereRef('venta.comanda_id', '=', 'comanda.id'))))
+      .returning('id').executeTakeFirst();
+    return row !== undefined;
   }
   async cancel(id: string) {
     return this.db.updateTable('comanda').set({ estado: 'anulada', cerrada_en: new Date() })

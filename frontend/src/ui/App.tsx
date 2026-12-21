@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { BookOpen, Boxes, LayoutDashboard, LogOut, Moon, PanelLeftClose, PanelLeftOpen, ShoppingCart, Sun, type LucideIcon } from 'lucide-react';
+import { BookOpen, Boxes, LayoutDashboard, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Receipt, ShoppingCart, Sun, type LucideIcon } from 'lucide-react';
 import { isExpiringSoon, isLow } from '@rukafe/domain/rules/inventory';
 import { ScreenStateProvider, useMe, useScreenState } from '../application/session';
 import { getIngredients, logout } from '../infrastructure/api';
@@ -11,14 +11,16 @@ import { SellScreen } from './screens/SellScreen';
 import { InventoryScreen } from './screens/InventoryScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
 import { CartaScreen } from './screens/CartaScreen';
+import { VentasScreen } from './screens/VentasScreen';
 
 const logoBlanco = typeof logo === 'string' ? logo : logo.src;
 
-export type ScreenId = 'vender' | 'carta' | 'inventario' | 'dashboard';
+export type ScreenId = 'vender' | 'ventas' | 'carta' | 'inventario' | 'dashboard';
 
 /** Publicaciones sigue en pausa: no aparece en el menú. Dashboard es solo para el dueño. */
 const NAV: { id: ScreenId; label: string; icon: LucideIcon; owner?: boolean }[] = [
   { id: 'vender', label: 'Vender', icon: ShoppingCart },
+  { id: 'ventas', label: 'Ventas', icon: Receipt },
   { id: 'carta', label: 'Carta', icon: BookOpen },
   { id: 'inventario', label: 'Inventario', icon: Boxes },
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, owner: true },
@@ -167,6 +169,7 @@ function Shell() {
         </div>
         <div className="flex-1 min-h-0">
           {screen === 'vender' && <SellScreen go={go} />}
+          {screen === 'ventas' && <VentasScreen />}
           {screen === 'carta' && <CartaScreen />}
           {screen === 'inventario' && <InventoryScreen />}
           {screen === 'dashboard' && <DashboardScreen />}

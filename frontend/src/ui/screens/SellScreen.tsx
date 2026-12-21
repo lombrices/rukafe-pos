@@ -13,7 +13,7 @@ export function SellScreen({ go }: { go: (s: 'inventario' | 'dashboard') => void
   const pos = usePOS();
   const [confirm, setConfirm] = useState<number | null>(null);
   const [guests, setGuests] = useState<Guests>(NEW_TABLE_GUESTS);
-  /** Una mesa con comanda se abre directo; una libre pide confirmación con adultos y niños. */
+  /** Una mesa con comanda se abre directo; una libre pide confirmación con la cantidad de personas. */
   const tapTable = (n: number) => {
     if (pos.tables.find((t) => t.n === n)?.order) return pos.open(n);
     setGuests(NEW_TABLE_GUESTS);
@@ -36,10 +36,9 @@ export function SellScreen({ go }: { go: (s: 'inventario' | 'dashboard') => void
           </div>
         }
       >
-        <p className="pb-4 text-muted">Se abrirá una comanda nueva. Queda abierta hasta que el cliente pague.</p>
+        <p className="pb-4 text-muted">Se abrirá una comanda nueva. Queda abierta hasta que el cliente pague. Si llega o se va alguien, puedes cambiar las personas después.</p>
         <div className="divide-y divide-line">
-          <Counter label="Adultos" value={guests.adults} min={1} onChange={(adults) => setGuests((g) => ({ ...g, adults }))} />
-          <Counter label="Niños" value={guests.children} min={0} onChange={(children) => setGuests((g) => ({ ...g, children }))} />
+          <Counter label="Personas" value={guests.adults + guests.children} min={1} onChange={(people) => setGuests({ adults: people, children: 0 })} />
         </div>
       </Sheet>
       <ShortageSheet pos={pos} />

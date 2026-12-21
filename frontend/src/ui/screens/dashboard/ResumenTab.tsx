@@ -180,20 +180,31 @@ function ModesCard({ o }: { o: DashboardOverview }) {
 }
 
 /** Últimas ventas del período, plegadas: anular es tarea de la dueña y no se usa todos los días. */
-function RecentSales({ d }: { d: DashboardState }) {
-  const [open, setOpen] = useState(false);
+export function RecentSales({ d, alwaysOpen = false, canCancel = true }: { d: DashboardState; alwaysOpen?: boolean; canCancel?: boolean }) {
+  const [opened, setOpen] = useState(false);
+  const open = alwaysOpen || opened;
   const [cancelling, setCancelling] = useState<ApiSale | null>(null);
   const sales = d.recent.data ?? [];
   const sameDay = d.period.from === d.period.to;
   return (
-    <Card className="mt-4">
-      <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between gap-2 min-h-[44px]" aria-expanded={open}>
-        <span className="flex items-center gap-2">
-          <Receipt size={20} />
-          <span className="font-display text-lg font-bold">Últimas ventas {sameDay ? 'del día' : 'del período'}</span>
-        </span>
-        <ChevronDown size={20} className={cx('transition-transform', open && 'rotate-180')} />
-      </button>
+    <Card className={alwaysOpen ? undefined : 'mt-4'}>
+      {alwaysOpen ? (
+        <div className="flex items-center justify-between gap-2 min-h-[44px]">
+          <span className="flex items-center gap-2">
+            <Receipt size={20} />
+            <span className="font-display text-lg font-bold">Ventas {sameDay ? 'del día' : 'del período'}</span>
+          </span>
+          <span className="text-sm text-muted tnum">{sales.length} {sales.length === 1 ? 'venta' : 'ventas'}</span>
+        </div>
+      ) : (
+        <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between gap-2 min-h-[44px]" aria-expanded={open}>
+          <span className="flex items-center gap-2">
+            <Receipt size={20} />
+            <span className="font-display text-lg font-bold">Últimas ventas {sameDay ? 'del día' : 'del período'}</span>
+          </span>
+          <ChevronDown size={20} className={cx('transition-transform', open && 'rotate-180')} />
+        </button>
+      )}
       {open && (
         <div className="mt-3">
           <ErrorBanner message={d.cancelError} />
@@ -207,7 +218,7 @@ function RecentSales({ d }: { d: DashboardState }) {
                   <span className="flex-1 min-w-[10rem]">{r.lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}</span>
                   <span className="text-muted">{r.label ? `${r.label} · ` : ''}{r.payments.map((x) => PAY_LABEL[x.medio].toLowerCase()).join(' + ')}{r.tip ? ` · propina ${clp(r.tip)}` : ''}</span>
                   <span className="font-semibold w-20 text-right">{clp(r.total)}</span>
-                  <button onClick={() => setCancelling(r)} className="min-h-[36px] rounded-lg px-2 text-[13px] font-semibold text-tomato hover:bg-tomato-soft">Anular</button>
+                  {canCancel && <button onClick={() => setCancelling(r)} className="min-h-[36px] rounded-lg px-2 text-[13px] font-semibold text-tomato hover:bg-tomato-soft">Anular</button>}
                 </li>
               ))}
             </ul>
