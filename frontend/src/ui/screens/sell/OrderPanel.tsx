@@ -1,12 +1,13 @@
 // Vender: comanda, propina, pago y documento antes de cobrar.
 
 import { useState, type ReactNode } from 'react';
-import { ArrowLeft, Receipt, X } from 'lucide-react';
+import { ArrowLeft, ChefHat, Printer, Receipt, X } from 'lucide-react';
 import type { DocumentType, PaymentMethod } from '@rukafe/domain/types';
 import { clp, findOptions, findPresentation, itemName } from '@rukafe/domain/rules/pricing';
 import { TIP_PRESETS } from '@rukafe/domain/rules/tips';
 import { cx, GhostButton, Sheet, Spinner } from '../../components/ui';
-import { Stepper, PAY, type POS } from './shared';
+import { Stepper, PAY, peopleOf, type POS } from './shared';
+import { printTicket, type TicketLine } from '../../../infrastructure/print';
 
 const DOCUMENTS: { value: DocumentType; label: string }[] = [
   { value: 'boleta', label: 'Boleta' },
@@ -42,6 +43,25 @@ export function OrderPanel({ pos, embedded, onDone }: { pos: POS; embedded?: boo
     setSplitAmount(amount);
     pos.setSplit({ medio, amount: Number(amount) || 0 });
   };
+  /** Líneas de la comanda para imprimir: nombre, adicionales y monto. */
+  const ticketLines = (): TicketLine[] => o.items.map((item) => {
+    const { product, presentation } = findPresentation(pos.productsAll, item.productId, item.presentationId);
+    const pr = pos.priceOf(item.productId, item.presentationId, item.optionIds)!;
+    const detail = product && presentation ? itemName(product, presentation, findOptions(pos, item.optionIds)).slice(product.name.length).replace(/^ · /, '') : '';
+    return { qty: item.qty, name: product?.name ?? 'Producto', detail: detail || undefined, amount: pr.price * item.qty };
+  });
+  const people = o.guests ? peopleOf(o.guests) : undefined;
+  /** Ticket de preparación: sin precios, para barra o cocina. */
+  const printKitchen = () => printTicket({ title: 'COMANDA', label: pos.label(o), people,
+    lines: ticketLines().map((line) => ({ ...line, amount: undefined })) });
+  /** Precuenta para llevar a la mesa: no es boleta. */
+  const printBill = () => printTicket({ title: 'PRECUENTA', label: pos.label(o), people, lines: ticketLines(),
+    totals: [
+      { label: 'Consumo', amount: pos.subtotal },
+      ...(pos.tip > 0 ? [{ label: 'Propina sugerida', amount: pos.tip }] : []),
+      { label: 'Total', amount: pos.total, strong: true },
+    ],
+    footer: 'No válido como boleta. ¡Gracias por visitarnos!' });
   const charge = async () => {
     const r = await pos.pay();
     if (r?.ok) { setSplitOpen(false); setSplitAmount(''); onDone?.(); }
@@ -157,6 +177,16 @@ export function OrderPanel({ pos, embedded, onDone }: { pos: POS; embedded?: boo
           <div className="flex justify-between text-forest-300"><dt>Propina</dt><dd className="tnum">{clp(pos.tip)}</dd></div>
           <div className="flex justify-between items-baseline pt-1"><dt className="font-semibold">Total</dt><dd className="text-[34px] leading-none font-extrabold tnum">{clp(pos.total)}</dd></div>
         </dl>
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={printKitchen} disabled={pos.units === 0}
+            className="min-h-[44px] rounded-xl bg-white/[.08] text-sm font-semibold text-white/90 hover:bg-white/[.14] flex items-center justify-center gap-1.5 disabled:opacity-40">
+            <ChefHat size={16} /> Imprimir comanda
+          </button>
+          <button onClick={printBill} disabled={pos.units === 0}
+            className="min-h-[44px] rounded-xl bg-white/[.08] text-sm font-semibold text-white/90 hover:bg-white/[.14] flex items-center justify-center gap-1.5 disabled:opacity-40">
+            <Printer size={16} /> Imprimir precuenta
+          </button>
+        </div>
         <button
           disabled={pos.units === 0 || pos.paying || !pos.paymentsValid}
           aria-busy={pos.paying || undefined}
