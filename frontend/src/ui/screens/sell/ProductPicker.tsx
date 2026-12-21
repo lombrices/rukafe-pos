@@ -22,12 +22,12 @@ export function CategoryTile({ active, onClick, icon: Icon, label, count }: { ac
       onClick={onClick}
       aria-pressed={active}
       className={cx(
-        'shrink-0 min-h-[64px] min-w-[112px] rounded-2xl px-4 py-2 flex flex-col items-start justify-center border-2 text-left transition',
+        'min-h-[44px] sm:min-h-[48px] rounded-xl px-2.5 sm:px-3 py-1.5 flex items-center gap-1.5 sm:gap-2 border-2 text-left text-sm sm:text-base font-semibold transition',
         active ? 'bg-forest border-forest text-white' : 'bg-card border-line/70 hover:border-forest/40',
       )}
     >
-      <span className="flex items-center gap-2 font-semibold"><Icon size={18} /> {label}</span>
-      <span className={cx('text-[12px] tnum', active ? 'text-forest-100/80' : 'text-muted')}>{count} productos</span>
+      <Icon size={16} className="shrink-0" /> {label}
+      <span className={cx('rounded-full px-1.5 text-[12px] tnum', active ? 'bg-white/15 text-forest-100' : 'bg-sunk text-muted')} aria-label={`${count} productos`}>{count}</span>
     </button>
   );
 }

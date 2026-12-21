@@ -91,7 +91,8 @@ export function OrderView({ pos: base, tapTable }: { pos: POS; tapTable: (n: num
           )}
         </label>
 
-        <nav className="no-scrollbar -mx-4 sm:-mx-6 px-4 sm:px-6 flex gap-2 overflow-x-auto pb-3 mb-2" aria-label="Categorías">
+        {/* Todas las categorías a la vista, en varias líneas: en una fila deslizable las últimas quedaban escondidas. */}
+        <nav className="flex flex-wrap gap-2 pb-3 mb-2" aria-label="Categorías">
           {seasonal.length > 0 && (
             <CategoryTile active={!searching && season} onClick={() => { setQuery(''); setSeason(true); }} icon={Sparkles} label="Temporada" count={seasonal.length} />
           )}
