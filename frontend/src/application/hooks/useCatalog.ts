@@ -3,9 +3,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CatalogResponse } from '@rukafe/domain/api';
-import type { Category, OptionGroup, Product, ProductDraft } from '@rukafe/domain/types';
+import type { Category, OptionGroup, Product, ProductDraft, Unit } from '@rukafe/domain/types';
 import { availableToday, cupIngredients, isPromo, PROMO_CATEGORY_ID } from '@rukafe/domain/rules/catalog';
-import { getCatalog, getIngredients, getOrders, patch, post, remove } from '../../infrastructure/api';
+import { createIngredient as postIngredient, getCatalog, getIngredients, getOrders, patch, post, remove } from '../../infrastructure/api';
 import { errorText, useIsOwner, useRefresh, useScreenState } from '../session';
 
 export type CatalogFilter = 'todo' | 'siempre' | 'temporada';
@@ -292,6 +292,15 @@ export function useCatalog() {
     /** Elimina la categoría con sus productos; la API archiva lo que tenga historial. */
     removeCategory: (id: string) => categoryWrite(id, 'removed', () => remove(`/carta/categorias/${id}`)),
     saveProduct,
+    /**
+     * Crea un insumo desde la receta de un producto (mínimo 0, no perecible; se afina en Inventario)
+     * y espera a tenerlo en la lista para poder elegirlo. Devuelve su id, o undefined si falló.
+     */
+    createIngredient: async (name: string, unit: Unit) => {
+      const created = await write(() => postIngredient({ name: name.trim(), unit, minStock: 0, perishable: false }));
+      if (created) await queryClient.refetchQueries({ queryKey: ['inventario'] });
+      return created?.id;
+    },
     /** Lo oculta al pulsar; si la API falla, lo muestra otra vez y presenta el error. */
     removeProduct,
     setActive,

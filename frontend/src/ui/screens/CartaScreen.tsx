@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen, Check, ChevronDown, Coffee, Copy, CupSoda, Eye, EyeOff, FlaskConical, Pencil, Percent, Plus, PlusCircle, ShoppingBag, Sparkles, Trash2, Utensils, X,
 } from 'lucide-react';
-import type { Ingredient, Mode, OptionGroup, Presentation, Product, ProductDraft, RecipeLine } from '@rukafe/domain/types';
+import type { Ingredient, Mode, OptionGroup, Presentation, Product, ProductDraft, RecipeLine, Unit } from '@rukafe/domain/types';
 import { useCatalog, type CatalogFilter } from '../../application/hooks/useCatalog';
 import { buildRecipe, CUP_IDS, cupOf, priceRange, productProblems, type CupId, type CupIngredients } from '@rukafe/domain/rules/catalog';
 import { fmtQty } from '@rukafe/domain/rules/inventory';
@@ -355,14 +355,15 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
     setTried(true);
     if (problems.length) return;
     void run(async () => {
-      const saved = await cat.saveProduct(d);
+      // Un grupo borrado mientras se editaba el producto ya no existe: no se manda.
+      const saved = await cat.saveProduct({ ...d, optionGroupIds: d.optionGroupIds.filter((id) => cat.optionGroups.some((g) => g.id === id)) });
       setSaveFailed(saved === undefined);
       if (saved !== undefined) onClose();
     });
   };
   const toggleGroup = (id: string) =>
     set({ optionGroupIds: d.optionGroupIds.includes(id) ? d.optionGroupIds.filter((x) => x !== id) : [...d.optionGroupIds, id] });
-  /** Grupo de adicionales que se está creando desde este producto; al guardarlo queda marcado aquí. */
+  /** Grupo de adicionales que se crea o corrige desde este producto; uno nuevo queda marcado aquí al guardarlo. */
   const [creatingGroup, setCreatingGroup] = useState<OptionGroup | null>(null);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [sizesOpen, setSizesOpen] = useState(false);
@@ -387,24 +388,25 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
     return (
       <GroupEditor cat={cat} group={creatingGroup}
         onClose={() => { setCreatingGroup(null); setGroupsOpen(true); }}
-        onSaved={(g) => set({ optionGroupIds: [...d.optionGroupIds.filter((x) => x !== g.id), g.id] })} />
+        onSaved={(g) => { if (!creatingGroup.id) set({ optionGroupIds: [...d.optionGroupIds.filter((x) => x !== g.id), g.id] }); }} />
     );
   }
 
   if (confirmDelete && draft.id) {
     const used = cat.inOpenOrders(draft as Product);
     return (
-      <Sheet open onClose={() => setConfirmDelete(false)} title={`¿Eliminar ${draft.name}?`}
+      <Sheet open onClose={() => setConfirmDelete(false)} title={`¿Eliminar el producto ${draft.name}?`}
         footer={
           <div className="flex gap-2">
-            <GhostButton className="flex-1 min-h-[52px]" onClick={() => setConfirmDelete(false)}>Cancelar</GhostButton>
+            <GhostButton className="flex-1 min-h-[52px]" onClick={() => setConfirmDelete(false)}>No, volver</GhostButton>
             <button className="flex-1 min-h-[52px] rounded-2xl bg-tomato text-white font-bold hover:bg-tomato-600 disabled:opacity-50 disabled:cursor-not-allowed"
-              disabled={used} onClick={() => { onClose(); onRemove(draft.id!); }}>Eliminar</button>
+              disabled={used} onClick={() => { onClose(); onRemove(draft.id!); }}>Sí, eliminar producto</button>
           </div>
         }
       >
         <div className="space-y-2">
-          <p>Se quita de la carta para siempre. Las ventas pasadas no cambian.</p>
+          <p><strong>{draft.name}</strong> sale de la carta entero, con sus tamaños y su receta. Las ventas pasadas no cambian.</p>
+          {d.optionGroupIds.length > 0 && <p className="text-muted">Si solo quieres quitar o corregir un grupo de adicionales, vuelve y usa el lápiz junto al grupo en «Adicionales».</p>}
           {draft.seasonal && <p className="text-muted">Si es solo por esta temporada, mejor apágalo: vuelve con su precio y su receta.</p>}
           {used && <p className="text-tomato font-semibold">Está en una comanda abierta. Ciérrala o cancélala antes de eliminar este producto.</p>}
         </div>
@@ -423,11 +425,6 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
             <ul className="text-sm text-tomato font-semibold" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
           )}
           <div className="flex gap-2">
-            {!isNew && (
-              <button onClick={() => setConfirmDelete(true)} className="h-[52px] shrink-0 px-4 flex items-center gap-2 rounded-2xl border border-line text-tomato font-semibold hover:bg-tomato-soft">
-                <Trash2 size={20} /> Eliminar
-              </button>
-            )}
             <PrimaryButton className="flex-1" onClick={save} loading={saving} loadingText="Guardando…">{isNew ? 'Agregar a la carta' : 'Guardar cambios'}</PrimaryButton>
           </div>
           {saveFailed && cat.error && <p role="alert" className="text-[13px] font-semibold text-tomato">No se guardó: {cat.error}. Tus cambios siguen aquí; inténtalo de nuevo.</p>}
@@ -549,21 +546,29 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
                   ingredients={cat.ingredients}
                   cups={cat.cups}
                   onChange={(recipe) => setPres(tab, { recipe })}
+                  onCreateIngredient={cat.createIngredient}
+                  createError={cat.error}
                   copyFrom={tab > 0 ? { name: d.presentations[0].name || 'el primero', recipe: d.presentations[0].recipe } : undefined}
                 />
               )}
             </Disclosure>
 
             <Disclosure icon={PlusCircle} title="Adicionales" summary={groupsSummary} defaultOpen={groupsOpen}>
-                <p className="text-[13px] text-muted mb-3">Extras o variedades que el cliente puede elegir, como un syrup o un tipo de té. Marca los grupos que ofrece este producto.</p>
+                <p className="text-[13px] text-muted mb-3">Extras o variedades que el cliente puede elegir, como un syrup o un tipo de té. Marca los grupos que ofrece este producto; con el lápiz corriges un grupo (nombre, opciones, precios) o lo eliminas.</p>
                 <div className="flex flex-wrap gap-2">
                   {cat.optionGroups.filter((g) => !cat.isUnsavedGroup(g.id)).map((g) => {
                     const on = d.optionGroupIds.includes(g.id);
                     return (
-                      <button key={g.id} onClick={() => toggleGroup(g.id)} aria-pressed={on}
-                        className={cx('min-h-[44px] rounded-xl px-3 text-sm font-semibold border-2 flex items-center gap-1.5', on ? 'border-forest bg-forest text-white' : 'border-line hover:bg-sunk')}>
-                        {on && <Check size={16} />} {g.name}
-                      </button>
+                      <span key={g.id} className={cx('min-h-[44px] rounded-xl border-2 flex items-stretch overflow-hidden', on ? 'border-forest bg-forest text-white' : 'border-line')}>
+                        <button onClick={() => toggleGroup(g.id)} aria-pressed={on}
+                          className={cx('pl-3 pr-2 text-sm font-semibold flex items-center gap-1.5', on ? 'hover:bg-forest-700' : 'hover:bg-sunk')}>
+                          {on && <Check size={16} />} {g.name}
+                        </button>
+                        <button onClick={() => setCreatingGroup(g)} aria-label={`Editar grupo ${g.name}`} title="Editar grupo"
+                          className={cx('px-2.5 grid place-items-center border-l', on ? 'border-white/25 hover:bg-forest-700' : 'border-line text-muted hover:bg-sunk')}>
+                          <Pencil size={14} />
+                        </button>
+                      </span>
                     );
                   })}
                   <button onClick={() => setCreatingGroup(newGroup())}
@@ -584,6 +589,14 @@ function ProductEditor({ cat, draft, onClose, onRemove }: { cat: Catalog; draft:
             )}
           </div>
         </div>
+
+        {!isNew && (
+          <div className="pt-2 border-t border-line">
+            <button onClick={() => setConfirmDelete(true)} className="min-h-[44px] px-2 -mx-2 rounded-xl flex items-center gap-2 text-sm text-tomato font-semibold hover:bg-tomato-soft">
+              <Trash2 size={16} /> Eliminar este producto de la carta
+            </button>
+          </div>
+        )}
       </div>
     </Sheet>
   );
@@ -631,7 +644,7 @@ function GroupEditor({ cat, group, onClose, onSaved }: { cat: Catalog; group: Op
           <div className="flex gap-2">
             {!isNew && (
               <button onClick={() => setConfirmDelete(true)} className="h-[52px] shrink-0 px-4 flex items-center gap-2 rounded-2xl border border-line text-tomato font-semibold hover:bg-tomato-soft">
-                <Trash2 size={20} /> Eliminar
+                <Trash2 size={20} /> Eliminar grupo
               </button>
             )}
             <PrimaryButton className="flex-1" disabled={!valid} loading={saving} loadingText="Guardando…" onClick={save}>{isNew ? 'Crear grupo' : 'Guardar'}</PrimaryButton>
@@ -672,8 +685,10 @@ const UNIT_LABEL: Record<Ingredient['unit'], string> = { g: 'g', ml: 'ml', u: 'u
 const CUP_LABEL: Record<CupId, string> = { 'vaso-chico': 'Vaso chico', 'vaso-mediano': 'Vaso mediano', 'vaso-grande': 'Vaso grande' };
 
 /** Receta de un tamaño: insumos con su cantidad y si para llevar suma vaso con tapa. */
-function RecipeEditor({ presentation, ingredients, cups, onChange, copyFrom }: {
+function RecipeEditor({ presentation, ingredients, cups, onChange, copyFrom, onCreateIngredient, createError }: {
   presentation: Presentation;
+  onCreateIngredient?: (name: string, unit: Unit) => Promise<string | undefined>;
+  createError?: string | null;
   ingredients: Ingredient[];
   cups: Partial<CupIngredients>;
   onChange: (r: Presentation['recipe']) => void;
@@ -687,6 +702,18 @@ function RecipeEditor({ presentation, ingredients, cups, onChange, copyFrom }: {
   const isCup = (id: string) => Object.values(cups).includes(id);
   const choices = (current?: string) => ingredients.filter((g) => !isCup(g.id) && (g.id === current || !lines.some((l) => l.ingredientId === g.id)));
   const unused = choices();
+  // Insumo nuevo creado aquí mismo, sin ir a Inventario (p. ej. una kombucha embotellada, en unidades).
+  const [newIng, setNewIng] = useState<{ name: string; unit: Unit } | null>(null);
+  const [creating, runCreate] = useBusy();
+  const [createFailed, setCreateFailed] = useState(false);
+  const createIng = () => {
+    if (!newIng?.name.trim() || !onCreateIngredient) return;
+    void runCreate(async () => {
+      const id = await onCreateIngredient(newIng.name, newIng.unit);
+      setCreateFailed(!id);
+      if (id) { set([...lines, { ingredientId: id, qty: newIng.unit === 'u' ? 1 : 0 }]); setNewIng(null); }
+    });
+  };
   const cost = recipeCost(sellsTakeaway && cup && cups[cup] ? [...lines, { ingredientId: cups[cup]!, qty: 1 }] : lines, ingredients);
   return (
     <div>
@@ -722,6 +749,12 @@ function RecipeEditor({ presentation, ingredients, cups, onChange, copyFrom }: {
           className="min-h-[40px] rounded-full border border-dashed border-line px-3 text-[13px] font-semibold hover:bg-sunk flex items-center gap-1 disabled:opacity-40">
           <Plus size={14} /> Insumo
         </button>
+        {onCreateIngredient && !newIng && (
+          <button onClick={() => { setNewIng({ name: '', unit: 'u' }); setCreateFailed(false); }}
+            className="min-h-[40px] rounded-full border border-dashed border-line px-3 text-[13px] font-semibold text-forest dark:text-forest-100 hover:bg-sunk flex items-center gap-1">
+            <Plus size={14} /> Crear insumo nuevo
+          </button>
+        )}
         {copyFrom && (
           <button onClick={() => onChange(copyFrom.recipe)}
             className="min-h-[40px] rounded-full border border-line px-3 text-[13px] font-semibold hover:bg-sunk flex items-center gap-1">
@@ -729,6 +762,29 @@ function RecipeEditor({ presentation, ingredients, cups, onChange, copyFrom }: {
           </button>
         )}
       </div>
+      {unused.length === 0 && !newIng && (
+        <p className="mt-2 text-[13px] text-muted">{lines.length ? 'Ya usaste todos los insumos del inventario.' : 'Todavía no hay insumos en el inventario.'} Crea uno nuevo aquí; después puedes ajustar su mínimo en Inventario.</p>
+      )}
+      {newIng && (
+        <div className="mt-3 rounded-xl border border-line p-3 space-y-3">
+          <label className="block">
+            <span className="text-sm font-semibold">Nombre del insumo</span>
+            <input autoFocus value={newIng.name} onChange={(e) => setNewIng({ ...newIng, name: e.target.value })}
+              onKeyDown={(e) => { if (e.key === 'Enter') createIng(); }}
+              placeholder="Ej.: Kombucha frutos rojos (botella)" className={cx(inputCls, 'mt-1')} />
+          </label>
+          <div>
+            <span className="text-sm font-semibold block mb-1">Se cuenta en</span>
+            <Segmented<Unit> value={newIng.unit} onChange={(unit) => setNewIng({ ...newIng, unit })}
+              options={[{ value: 'u', label: 'Unidades' }, { value: 'g', label: 'Gramos' }, { value: 'ml', label: 'Mililitros' }]} />
+          </div>
+          {createFailed && <p role="alert" className="text-[13px] font-semibold text-tomato">No se creó{createError ? `: ${createError}` : ''}. Inténtalo de nuevo.</p>}
+          <div className="flex gap-2">
+            <GhostButton onClick={() => setNewIng(null)}>Cancelar</GhostButton>
+            <PrimaryButton className="flex-1" disabled={!newIng.name.trim()} loading={creating} loadingText="Creando…" onClick={createIng}>Crear y agregar a la receta</PrimaryButton>
+          </div>
+        </div>
+      )}
       {sellsTakeaway && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-[13px] font-semibold flex items-center gap-1.5"><CupSoda size={16} /> Para llevar suma</span>
